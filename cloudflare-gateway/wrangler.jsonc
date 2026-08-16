@@ -18,6 +18,16 @@
     "traces": { "enabled": true }
   },
 
+  // React 管理后台（admin-ui/，构建后由 Workers 静态资产托管在同域根路径）
+  "assets": {
+    "directory": "admin-ui/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/webhook/*", "/worker/*", "/admin/api/*", "/health", "/state", "/pause", "/resume", "/stop"]
+  },
+
+  // Workers AI binding — LLM 推理跑 Cloudflare 边缘 GPU（无第三方出站往返）
+  "ai": { "binding": "AI" },
+
   "durable_objects": {
     "bindings": [
       { "name": "BROADCASTER", "class_name": "GatewayBroadcasterDO" }
@@ -34,10 +44,11 @@
     "SYMBOL": "XAUUSD",
     "SIGNAL_BACKLOG": "200",
     "MIN_CONFIDENCE": "0.7",
-    "LLM_PROVIDER": "custom",
+    // workers-ai = Cloudflare 边缘 GPU（AI binding）；回退第三方 API 时改回 custom
+    "LLM_PROVIDER": "workers-ai",
+    "WORKERS_AI_MODEL": "@cf/deepseek-ai/deepseek-v4-flash-0731",
+    // 以下两项仅 LLM_PROVIDER=custom（第三方 API，如 OpenRouter）时生效
     "LLM_MODEL": "deepseek/deepseek-v4-flash-0731",
-    // 与现网 VM Gateway 一致走 OpenRouter；升级 AI Gateway 时改为:
-    // https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY>/compat
     "LLM_BASE_URL": "https://openrouter.ai/api/v1",
     // 消息来源白名单（逗号分隔多个；留空 = 不过滤，任何群/人的消息都处理）
     "TELEGRAM_CHAT_IDS": "-1003814355506,-5573860618",  // TG 主群（Orion 学院）+ forex signal 测试群

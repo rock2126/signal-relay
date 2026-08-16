@@ -162,21 +162,6 @@ class TradingConfig(BaseModel):
 
 # ==================== 服务配置 ====================
 
-class WorkerRegistryEntry(BaseModel):
-    """Single worker entry in the Gateway workers registry."""
-    worker_id: str
-    api_key: str
-    status: Literal["active", "disabled"] = "active"
-    created_at: str = ""
-
-
-class GatewayConfig(BaseModel):
-    """Gateway 广播管理配置（mode=gateway 时生效）"""
-    broadcast_secret: str = ""      # HMAC-SHA256 签名密钥（空=不验签，仅本地测试）
-    signal_backlog: int = 200       # 内存保留最近 N 条信号，供重连 replay
-    workers: list[WorkerRegistryEntry] = []  # per-worker API keys
-
-
 class ServerConfig(BaseModel):
     """服务器配置"""
     host: str = "0.0.0.0"
@@ -282,8 +267,7 @@ class Settings(BaseModel):
     server: ServerConfig = ServerConfig()
     logging: LoggingConfig = LoggingConfig()
     notification: NotificationConfig = NotificationConfig()
-    mode: str = "worker"            # gateway | worker
-    gateway: GatewayConfig = GatewayConfig()
+    mode: str = "worker"            # 仅 worker（gateway 已迁移至 cloudflare-gateway/）
     worker: WorkerConfig = WorkerConfig()
     source_rules: dict[str, WorkerSourceConfig] = {}
 

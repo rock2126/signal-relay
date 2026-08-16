@@ -201,6 +201,88 @@ async def admin_state(request: Request, authorization: str = Header(default=""))
     return await _do_call(env, "GET", "/state")
 
 
+@app.get("/admin/api/signals")
+async def admin_signals(
+    request: Request,
+    authorization: str = Header(default=""),
+    after: int = Query(0),
+    limit: int = Query(50),
+):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "GET", f"/signals?after={after}&limit={limit}")
+
+
+@app.post("/admin/api/parse-test")
+async def admin_parse_test(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    body = await request.json()
+    return await _do_call(env, "POST", "/parse", body)
+
+
+@app.get("/admin/api/sources")
+async def admin_sources(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "GET", "/sources")
+
+
+@app.post("/admin/api/sources/toggle")
+async def admin_toggle_source(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "POST", "/sources/toggle", await request.json())
+
+
+@app.get("/admin/api/rules")
+async def admin_get_rules(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "GET", "/rules")
+
+
+@app.put("/admin/api/rules")
+async def admin_put_rules(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "PUT", "/rules", await request.json())
+
+
+@app.post("/admin/api/rules/test")
+async def admin_rules_test(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "POST", "/rules/test", await request.json())
+
+
+@app.post("/admin/api/rules/extract")
+async def admin_rules_extract(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "POST", "/rules/extract", await request.json())
+
+
+@app.get("/admin/api/config")
+async def admin_config_view(request: Request, authorization: str = Header(default="")):
+    """配置只读视图：非敏感 vars + 密钥就位状态。修改需 wrangler vars/secret + 部署。"""
+    env = _require_admin(request, authorization)
+    g = lambda k, d="": getattr(env, k, d) or d  # noqa: E731
+    return {
+        "vars": {
+            "SYMBOL": g("SYMBOL", "XAUUSD"),
+            "SIGNAL_BACKLOG": g("SIGNAL_BACKLOG", "200"),
+            "MIN_CONFIDENCE": g("MIN_CONFIDENCE", "0.7"),
+            "LLM_PROVIDER": g("LLM_PROVIDER"),
+            "LLM_MODEL": g("LLM_MODEL"),
+            "LLM_BASE_URL": g("LLM_BASE_URL"),
+            "TELEGRAM_CHAT_IDS": g("TELEGRAM_CHAT_IDS"),
+            "TELEGRAM_USER_IDS": g("TELEGRAM_USER_IDS"),
+            "LARK_CHAT_IDS": g("LARK_CHAT_IDS"),
+        },
+        "secrets": {
+            "LLM_API_KEY": bool(g("LLM_API_KEY")),
+            "BROADCAST_SECRET": bool(g("BROADCAST_SECRET")),
+            "ADMIN_TOKEN": bool(g("ADMIN_TOKEN")),
+            "TELEGRAM_WEBHOOK_SECRET": bool(g("TELEGRAM_WEBHOOK_SECRET")),
+            "LARK_ENCRYPT_KEY": bool(g("LARK_ENCRYPT_KEY")),
+            "LARK_VERIFICATION_TOKEN": bool(g("LARK_VERIFICATION_TOKEN")),
+        },
+    }
+
+
 @app.get("/admin/api/workers")
 async def admin_list_workers(request: Request, authorization: str = Header(default="")):
     env = _require_admin(request, authorization)

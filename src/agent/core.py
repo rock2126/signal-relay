@@ -96,9 +96,6 @@ class RelayAgent:
                 and hasattr(self.executor, '_on_deal_closed')):
             self.executor._on_deal_closed = self._monitor.process_closed_deal
 
-        # Gateway SSE subscribers (lightweight, no executor needed)
-        self._sse_queues: list[asyncio.Queue] = []
-
         # Worker 模式：创建 Gateway 客户端
         if self.settings.mode == "worker":
             from src.worker.gateway_client import GatewayClient
@@ -123,10 +120,6 @@ class RelayAgent:
     def _init_components(self) -> None:
         """初始化各组件"""
         mode = self.settings.mode
-
-        # Collectors：仅 gateway 需要
-        if mode == "gateway":
-            self._init_collectors()
 
         # Parser：所有模式都需要（gateway 解析消息，Worker 本地 test chat）
         self._init_parser()
@@ -556,8 +549,6 @@ class RelayAgent:
         避免持续断连期间每分钟推送重复告警（通知风暴）。
         PAUSED 时仍做 RPC 健康检测（防止恢复时僵尸状态），但不触发重连。
         """
-        if self.settings.mode == "gateway":
-            return  # Gateway has no executor
         await asyncio.sleep(60)
         was_broken = False
         while self.state.running:
@@ -706,21 +697,6 @@ class RelayAgent:
             _price_str = (" — " + " ".join(_prices)) if _prices else ""
             logger.info(f"{trace_prefix}🔍 {_parse_source}: {_parse_detail}{_price_str} | {signal.reason}")
 
-            # Gateway SSE: push parse result
-            if self.settings.mode == "gateway":
-                self._gateway_sse_push("signal", {
-                    "ts": int(time.time()),
-                    "trace_id": trace_id,
-                    "source": msg.source_type.value,
-                    "source_name": getattr(msg, 'source_name', ''),
-                    "collector_name": getattr(msg, 'collector_name', ''),
-                    "sender": msg.sender_name,
-                    "raw": msg.content[:300],
-                    "signal_type": signal.signal_type.value,
-                    "confidence": signal.confidence,
-                    "reason": signal.reason,
-                })
-
             # Push all messages to dashboard signal log (even non-trading ones)
             if hasattr(self.executor, '_sse_push'):
                 self.executor._sse_push("signal", {
@@ -734,33 +710,6 @@ class RelayAgent:
                     "success": signal.is_valid if signal else False,
                     "error": signal.reason if not signal.is_valid else "",
                 })
-
-            # Gateway 模式：广播所有消息（含解析结果），不执行
-            if self.settings.mode == "gateway":
-                broadcaster = getattr(self, '_broadcaster', None)
-                if broadcaster and signal:
-                    asyncio.create_task(broadcaster.broadcast({
-                        "trace_id": trace_id,
-                        "signal_type": signal.signal_type.value,
-                        "is_valid": signal.is_valid,
-                        "reason": signal.reason if not signal.is_valid else "",
-                        "symbol": getattr(signal, 'symbol', None) or self.settings.executor.mt5.symbol,
-                        "entry_price": signal.entry_price,
-                        "entry_low": signal.entry_low,
-                        "entry_high": signal.entry_high,
-                        "stop_loss": signal.stop_loss,
-                        "take_profit": signal.take_profit,
-                        "amount": signal.amount,
-                        "close_ratio": getattr(signal, 'close_ratio', 0),
-                        "target_ticket": getattr(signal, 'target_ticket', ''),
-                        "tag": getattr(signal, 'tag_hint', ''),
-                        "raw_message": (msg.content or "")[:300],
-                        "source_name": getattr(msg, 'source_name', ''),
-                        "collector_name": getattr(msg, 'collector_name', ''),
-                        "source_type": msg.source_type.value,
-                        "ts": int(time.time()),
-                    }))
-                return  # Gateway 不执行
 
             # Step 4: Record history + validate signal
             if self._step_check_signal(signal, msg, trace_prefix, is_learnable):
@@ -1413,75 +1362,8 @@ class RelayAgent:
         except Exception as e:
             logger.warning(f"Failed to persist source_rules: {e}")
 
-    # ── Gateway SSE (lightweight, no executor needed) ──────────────
-
-    def _gateway_sse_push(self, event: str, data: dict) -> None:
-        """Push event to all Gateway SSE subscribers."""
-        import json
-        payload = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
-        for q in self._sse_queues:
-            try:
-                q.put_nowait(payload)
-            except asyncio.QueueFull:
-                pass
-
-    def _gateway_sse_subscribe(self) -> asyncio.Queue:
-        """Subscribe to Gateway SSE events. Returns an async queue."""
-        q: asyncio.Queue = asyncio.Queue(maxsize=200)
-        self._sse_queues.append(q)
-        return q
-
-    def _gateway_sse_unsubscribe(self, q: asyncio.Queue) -> None:
-        """Unsubscribe from Gateway SSE events."""
-        try:
-            self._sse_queues.remove(q)
-        except ValueError:
-            pass
-
-    def get_state(self) -> dict:
-        """获取状态"""
-        state = self.state.to_dict()
-        state["collectors"] = [c.source_name for c in self.collectors]
-        state["parser_strategy"] = self.parser.strategy.value if self.parser else None
-        state["executor"] = self.executor.exchange_name if self.executor else None
-        return state
-
-    def pause(self) -> bool:
-        if self.state.status == AgentStatus.RUNNING:
-            self.state.pause()
-            return True
-        return False
-
-    def resume(self) -> bool:
-        if self.state.status == AgentStatus.PAUSED:
-            self.state.resume()
-            return True
-        return False
-
-    @property
-    def monitor(self):
-        """Expose AgentMonitor for EA push HTTP routes."""
-        return self._monitor
 
     def is_running(self) -> bool:
         """检查 Agent 是否在运行"""
         return self.state.running
 
-    # Webhook处理
-    async def handle_lark_webhook(
-        self,
-        timestamp: str,
-        nonce: str,
-        signature: str,
-        body: str,
-        event_data: dict,
-    ) -> tuple[bool, Optional[str]]:
-        """处理飞书Webhook"""
-        for collector in self.collectors:
-            if collector.source_type == MessageSourceType.LARK:
-                from ..collector.lark import LarkWebhookHandler
-
-                assert isinstance(collector, LarkCollector)
-                handler = LarkWebhookHandler(collector)
-                return await handler.handle_request(timestamp, nonce, signature, body, event_data)
-        return False, None

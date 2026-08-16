@@ -52,6 +52,17 @@ _SCHEMA = [
         event_id TEXT PRIMARY KEY,
         ts REAL NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS sources (
+        name TEXT PRIMARY KEY,
+        source_type TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        msg_count INTEGER NOT NULL DEFAULT 0,
+        last_seen REAL NOT NULL DEFAULT 0
+    )""",
+    """CREATE TABLE IF NOT EXISTS kv (
+        k TEXT PRIMARY KEY,
+        v TEXT NOT NULL
+    )""",
 ]
 
 
@@ -232,6 +243,54 @@ class BroadcasterCore:
         self._db.exec(
             "DELETE FROM history WHERE id <= (SELECT MAX(id) FROM history) - ?", keep,
         )
+
+    # ── 信号源管理（对等 VM 版 collectors 卡片：自动发现 + 启停 + 统计） ──
+
+    def touch_source(self, name: str, source_type: str) -> str:
+        """消息入链时登记来源并计数。Returns 该源当前 status（disabled 则调用方丢弃）。"""
+        if not name:
+            name = source_type or "unknown"
+        now = time.time()
+        rows = self._db.exec("SELECT status FROM sources WHERE name = ?", name)
+        if rows:
+            self._db.exec(
+                "UPDATE sources SET msg_count = msg_count + 1, last_seen = ?, source_type = ? WHERE name = ?",
+                now, source_type, name,
+            )
+            return rows[0]["status"]
+        self._db.exec(
+            "INSERT INTO sources (name, source_type, status, msg_count, last_seen) VALUES (?, ?, 'active', 1, ?)",
+            name, source_type, now,
+        )
+        return "active"
+
+    def list_sources(self) -> list[dict]:
+        return self._db.exec("SELECT * FROM sources ORDER BY name")
+
+    def toggle_source(self, name: str) -> Optional[dict]:
+        rows = self._db.exec("SELECT * FROM sources WHERE name = ?", name)
+        if not rows:
+            return None
+        new_status = "disabled" if rows[0]["status"] == "active" else "active"
+        self._db.exec("UPDATE sources SET status = ? WHERE name = ?", new_status, name)
+        rows[0]["status"] = new_status
+        return rows[0]
+
+    # ── 运行时 KV（自定义解析规则等） ────────────────────────────────
+
+    def kv_get(self, key: str) -> Optional[str]:
+        rows = self._db.exec("SELECT v FROM kv WHERE k = ?", key)
+        return rows[0]["v"] if rows else None
+
+    def kv_set(self, key: str, value: str) -> None:
+        self._db.exec("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", key, value)
+
+    def get_custom_rules(self) -> dict:
+        raw = self.kv_get("parser_rules")
+        return json.loads(raw) if raw else {}
+
+    def set_custom_rules(self, rules: dict) -> None:
+        self.kv_set("parser_rules", json.dumps(rules, ensure_ascii=False))
 
     # ── 事件去重（Lark/TG 重推） ─────────────────────────────────────
 

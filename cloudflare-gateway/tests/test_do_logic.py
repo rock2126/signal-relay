@@ -126,3 +126,33 @@ def test_online_workers_after_pull(core):
     online = core.online_workers()
     assert len(online) == 1
     assert online[0]["worker_id"] == "w1"
+
+
+# ── 源管理 ──────────────────────────────────────────────────────────
+
+def test_source_discovery_and_toggle(core):
+    assert core.touch_source("Telegram", "telegram") == "active"
+    assert core.touch_source("Telegram", "telegram") == "active"
+    sources = core.list_sources()
+    assert len(sources) == 1
+    assert sources[0]["msg_count"] == 2
+
+    toggled = core.toggle_source("Telegram")
+    assert toggled["status"] == "disabled"
+    assert core.touch_source("Telegram", "telegram") == "disabled"  # 计数仍增但状态停用
+    assert core.toggle_source("不存在") is None
+
+
+def test_source_empty_name_falls_back_to_type(core):
+    assert core.touch_source("", "lark") == "active"
+    assert core.list_sources()[0]["name"] == "lark"
+
+
+# ── 自定义规则 KV ───────────────────────────────────────────────────
+
+def test_custom_rules_roundtrip(core):
+    assert core.get_custom_rules() == {}
+    core.set_custom_rules({"open_long": [r"梭哈\s*(\d+)"]})
+    assert core.get_custom_rules() == {"open_long": ["梭哈\\s*(\\d+)"]}
+    core.set_custom_rules({})
+    assert core.get_custom_rules() == {}

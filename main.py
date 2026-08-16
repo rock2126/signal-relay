@@ -23,24 +23,9 @@ parser = argparse.ArgumentParser(description="Relay Trading Agent")
 parser.add_argument(
     "--config",
     default="configs/config.worker.yaml",
-    help="Path to config file (e.g., configs/config.gateway.yaml or configs/config.worker.yaml)",
+    help="Path to config file (default: configs/config.worker.yaml)",
 )
 args, _ = parser.parse_known_args()
-
-# ── Simple rate limiter for webhooks ───────────────────────────────
-_webhook_rate_limits: dict[str, float] = {}
-WEBHOOK_RATE_LIMIT_SECONDS = 0.5  # minimum interval between webhook calls per endpoint
-
-
-def _check_rate_limit(endpoint: str) -> bool:
-    """Return True if request should be rate-limited."""
-    now = time.monotonic()
-    last = _webhook_rate_limits.get(endpoint, 0)
-    if now - last < WEBHOOK_RATE_LIMIT_SECONDS:
-        return True
-    _webhook_rate_limits[endpoint] = now
-    return False
-
 
 # ── FastAPI app ────────────────────────────────────────────────────
 
@@ -56,14 +41,11 @@ logger.info("Loading configuration...")
 _settings = load_settings(args.config)
 logger.info(f"Running in {_settings.mode} mode")
 
-# Fail-fast: experimental_pipeline has no broadcast step, so a Gateway running
-# in pipeline mode would silently stop sending signals to Workers.
-if _settings.mode == "gateway" and getattr(_settings.agent, "experimental_pipeline", False):
+# VM Gateway 已退役：信号收集与广播由 cloudflare-gateway/ 承担
+if _settings.mode == "gateway":
     raise RuntimeError(
-        "Configuration error: agent.experimental_pipeline=true is incompatible with "
-        "mode=gateway. Pipeline mode does not include a broadcast step, so Workers "
-        "would receive no signals. Disable agent.experimental_pipeline in Gateway "
-        "config or switch back to mode=worker/standalone."
+        "mode=gateway 已移除：Gateway 已迁移至 Cloudflare Workers"
+        "（见 cloudflare-gateway/README.md），本进程只支持 mode=worker。"
     )
 
 
@@ -77,17 +59,6 @@ async def lifespan(app: FastAPI):
     from src.agent.core import RelayAgent
     agent = RelayAgent(_settings, config_path=args.config)
     app.state.agent = agent
-
-    if _settings.mode == "gateway":
-        from src.gateway.broadcaster import GatewayBroadcaster
-        broadcaster = GatewayBroadcaster(
-            secret=_settings.gateway.broadcast_secret,
-            backlog=_settings.gateway.signal_backlog,
-            workers=_settings.gateway.workers,
-        )
-        agent._broadcaster = broadcaster
-        app.state.broadcaster = broadcaster
-        logger.info("Gateway broadcaster initialized")
 
     await agent.start()
 
@@ -120,15 +91,6 @@ app.state.config_path = args.config
 # Required so TestClient(app) (without lifespan) can hit /admin/api/*.
 from src.web.shared_routes import router as shared_router
 app.include_router(shared_router, prefix="/admin/api", dependencies=[Depends(require_admin)])
-
-if _settings.mode == "gateway":
-    from src.gateway.routes import router as gw_router
-    from src.web.gateway_routes import router as gw_page_router
-    from src.web.gateway_api import router as gw_api_router
-    app.include_router(gw_router, tags=["gateway"])
-    app.include_router(gw_page_router, prefix="/admin", dependencies=[Depends(require_admin)])
-    app.include_router(gw_api_router, prefix="/admin/api", dependencies=[Depends(require_admin)])
-    logger.info("Gateway routes mounted (/worker/stream, /admin/*)")
 
 if _settings.mode == "worker":
     from src.web.worker_routes import router as wk_page_router
@@ -205,100 +167,6 @@ except ImportError:
 
 
 # ── Webhook Endpoints ──────────────────────────────────────────────
-
-@app.post("/webhook/telegram")
-async def telegram_webhook(request: Request):
-    """Telegram Webhook
-
-    Note: Currently using Long Polling mode, Webhook is optional supplement.
-    """
-    agent = request.app.state.agent
-    if not agent or not agent.is_running:
-        raise HTTPException(status_code=503, detail="Agent not running")
-
-    if _check_rate_limit("telegram"):
-        raise HTTPException(status_code=429, detail="Rate limited")
-
-    try:
-        import json
-
-        body = await request.body()
-        update_data = json.loads(body)
-
-        # Find the existing Telegram collector and reuse it
-        for collector in agent.collectors:
-            if collector.source_type.value == "telegram":
-                # Reuse the existing collector's processing logic
-                # instead of creating a new instance
-                from src.collector.telegram import TelegramWebhookCollector
-
-                webhook_collector = TelegramWebhookCollector(
-                    bot_token=collector.bot_token,
-                    chat_id=collector.chat_id,
-                    user_ids=collector.user_ids,
-                    test_chat_id=getattr(collector, "test_chat_id", 0),
-                )
-                # Copy the user names cache from the running collector
-                if hasattr(collector, "_user_names"):
-                    webhook_collector._user_names = dict(collector._user_names)
-
-                message = webhook_collector.process_webhook_update(update_data)
-                if message:
-                    await agent.process_message(message)
-                    logger.info(f"Telegram webhook processed: {message.content[:50]}...")
-                break
-
-        return JSONResponse(content={"status": "ok"})
-
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=400, detail="Invalid JSON")
-    except Exception as e:
-        logger.error(f"Telegram webhook error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/webhook/lark")
-async def lark_webhook(request: Request):
-    """Lark/Feishu Webhook"""
-    agent = request.app.state.agent
-    if not agent or not agent.is_running:
-        raise HTTPException(status_code=503, detail="Agent not running")
-
-    if _check_rate_limit("lark"):
-        raise HTTPException(status_code=429, detail="Rate limited")
-
-    try:
-        import json
-
-        # Get signature-related headers
-        timestamp = request.headers.get("X-Lark-Request-Timestamp", "")
-        nonce = request.headers.get("X-Lark-Request-Nonce", "")
-        signature = request.headers.get("X-Lark-Signature", "")
-
-        body = await request.body()
-        body_str = body.decode("utf-8")
-        event_data = json.loads(body_str)
-
-        # URL Verification
-        if event_data.get("type") == "url_verification":
-            challenge = event_data.get("challenge", "")
-            return JSONResponse(content={"challenge": challenge})
-
-        # Process
-        success, response_data = await agent.handle_lark_webhook(
-            timestamp, nonce, signature, body_str, event_data
-        )
-
-        if response_data:
-            return JSONResponse(content={"challenge": response_data})
-        return JSONResponse(content={"status": "ok" if success else "ignored"})
-
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=400, detail="Invalid JSON")
-    except Exception as e:
-        logger.error(f"Lark webhook error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
 
 # ── Management Endpoints ───────────────────────────────────────────
 

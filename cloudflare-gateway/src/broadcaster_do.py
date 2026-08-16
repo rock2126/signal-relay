@@ -50,6 +50,56 @@ def _json_response(payload: dict, status: int = 200) -> Response:
                     headers={"content-type": "application/json"})
 
 
+def _make_workers_ai_client(ai_binding, model: str):
+    """Workers AI (env.AI.run) 适配成 LLMClient 接口。
+
+    继承 vendored LLMClient 复用 chat_json 的 markdown 清理逻辑，
+    只重写 chat() 走 AI binding FFI —— 推理跑在 Cloudflare 边缘 GPU，
+    没有出站到第三方 API 的公网往返。
+    """
+    import re as _re
+
+    import js
+    from pyodide.ffi import to_js
+
+    from vendor.analyzer.llm_client import LLMClient
+
+    class _WorkersAIClient(LLMClient):
+        def __init__(self):  # noqa: D401 — 不走基类 provider 装配
+            self._ai = ai_binding
+            self._model = model
+
+        async def chat(self, prompt: str) -> str:
+            payload = to_js(
+                {
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_completion_tokens": 2048,
+                    "reasoning_effort": "low",  # 信号解析不需要深度思考，降延迟
+                },
+                dict_converter=js.Object.fromEntries,
+            )
+            raw = await self._ai.run(self._model, payload)
+            # 兼容两种响应形态：OpenAI 格式 choices[].message.content / 旧格式 {response}
+            try:
+                data = raw.to_py() if hasattr(raw, "to_py") else raw
+            except Exception:
+                data = None
+            text = ""
+            if isinstance(data, dict):
+                if data.get("response"):
+                    text = str(data["response"])
+                else:
+                    choices = data.get("choices") or []
+                    if choices:
+                        text = str((choices[0].get("message") or {}).get("content") or "")
+            if not text:
+                text = str(getattr(raw, "response", None) or "")
+            # 剥掉思考模式的 <think> 段（DeepSeek V4 支持 thinking mode）
+            return _re.sub(r"<think>.*?</think>", "", text, flags=_re.DOTALL).strip()
+
+    return _WorkersAIClient()
+
+
 class GatewayBroadcasterDO(DurableObject):
     def __init__(self, ctx, env):
         super().__init__(ctx, env)
@@ -64,19 +114,38 @@ class GatewayBroadcasterDO(DurableObject):
 
     # ── 解析器（isolate 内惰性单例，vendor 自 relay src/analyzer） ────
 
+    def _build_rule_parser(self):
+        """按 DO 存储的自定义规则构建规则解析器（未自定义时用内置默认）。"""
+        from vendor.analyzer.rule_parser import RuleSignalParser
+
+        custom = self._core.get_custom_rules()
+        return RuleSignalParser(
+            open_long_rules=custom.get("open_long") or None,
+            open_short_rules=custom.get("open_short") or None,
+            close_rules=custom.get("close") or None,
+            close_all_rules=custom.get("close_all") or None,
+        )
+
     def _get_parser(self):
         if self._parser is not None:
             return self._parser
         from vendor.analyzer.llm_client import LLMClient
-        from vendor.analyzer.rule_parser import RuleSignalParser
         from vendor.analyzer.signal_parser import LLMSignalParser
 
+        provider = getattr(self.env, "LLM_PROVIDER", "custom") or "custom"
         api_key = getattr(self.env, "LLM_API_KEY", "") or ""
         min_conf = float(getattr(self.env, "MIN_CONFIDENCE", "0.7") or "0.7")
-        fallback = RuleSignalParser()
-        if api_key:
+        fallback = self._build_rule_parser()
+
+        if provider == "workers-ai" and getattr(self.env, "AI", None) is not None:
+            client = _make_workers_ai_client(
+                self.env.AI,
+                getattr(self.env, "WORKERS_AI_MODEL", "") or "@cf/deepseek-ai/deepseek-v4-flash-0731",
+            )
+            self._parser = LLMSignalParser(client, min_conf, fallback_parser=fallback)
+        elif api_key:
             client = LLMClient(
-                provider=getattr(self.env, "LLM_PROVIDER", "custom") or "custom",
+                provider=provider,
                 api_key=api_key,
                 model=getattr(self.env, "LLM_MODEL", "") or "",
                 base_url=getattr(self.env, "LLM_BASE_URL", "") or "",
@@ -129,6 +198,74 @@ class GatewayBroadcasterDO(DurableObject):
                 "workers": self._core.online_workers(),
                 "signal_count": self._core.signal_count,
             })
+
+        if method == "GET" and path == "/signals":
+            after = int(params.get("after", 0))
+            limit = min(int(params.get("limit", 50)), 200)
+            entries = self._core._entries_after(after)[-limit:]
+            return _json_response({"entries": entries})
+
+        # ── 源管理 ──
+        if method == "GET" and path == "/sources":
+            return _json_response({"sources": self._core.list_sources()})
+        if method == "POST" and path == "/sources/toggle":
+            body = json.loads(await request.text())
+            s = self._core.toggle_source(body.get("name", ""))
+            if s is None:
+                return _json_response({"error": "not found"}, status=404)
+            return _json_response(s)
+
+        # ── 规则管理（对等 VM 版 rules 页：查看/保存/测试/LLM 提取） ──
+        if path == "/rules":
+            from vendor.analyzer.rule_parser import RuleSignalParser
+            if method == "GET":
+                custom = self._core.get_custom_rules()
+                return _json_response({
+                    "custom": custom,
+                    "defaults": {
+                        "open_long": RuleSignalParser.DEFAULT_OPEN_LONG_RULES,
+                        "open_short": RuleSignalParser.DEFAULT_OPEN_SHORT_RULES,
+                        "close": RuleSignalParser.DEFAULT_CLOSE_RULES,
+                        "close_all": RuleSignalParser.DEFAULT_CLOSE_ALL_RULES,
+                    },
+                })
+            if method == "PUT":
+                body = json.loads(await request.text())
+                # 校验正则可编译，坏规则直接拒绝
+                import re as _re
+                for kind, patterns in (body or {}).items():
+                    for p in patterns or []:
+                        try:
+                            _re.compile(p)
+                        except _re.error as e:
+                            return _json_response(
+                                {"error": f"无效正则 [{kind}] {p!r}: {e}"}, status=400)
+                self._core.set_custom_rules(body or {})
+                self._parser = None  # 热生效：下次解析重建
+                return _json_response({"status": "ok"})
+
+        if method == "POST" and path == "/rules/test":
+            body = json.loads(await request.text())
+            signal = await self._build_rule_parser().parse(body.get("content", ""))
+            symbol = getattr(self.env, "SYMBOL", "XAUUSD") or "XAUUSD"
+            msg = {"content": body.get("content", ""), "sender_name": "规则测试",
+                   "source_type": "test", "source_name": "规则测试", "collector_name": "AdminUI"}
+            return _json_response({"signal": build_signal_dict(signal, msg, symbol)})
+
+        if method == "POST" and path == "/rules/extract":
+            body = json.loads(await request.text())
+            return _json_response(await self._extract_rule(body.get("content", "")))
+
+        if method == "POST" and path == "/parse":
+            # 喊单解析测试：只解析不广播、不入历史（管理后台 Chat 页）
+            body = json.loads(await request.text())
+            content = body.get("content", "")
+            parser = self._get_parser()
+            signal = await parser.parse(content, history=self._core.recent_history())
+            symbol = getattr(self.env, "SYMBOL", "XAUUSD") or "XAUUSD"
+            msg = {"content": content, "sender_name": body.get("sender_name", "测试"),
+                   "source_type": "test", "source_name": "解析测试", "collector_name": "AdminUI"}
+            return _json_response({"signal": build_signal_dict(signal, msg, symbol)})
 
         if path == "/workers":
             if method == "GET":
@@ -243,6 +380,33 @@ class GatewayBroadcasterDO(DurableObject):
         if meta:
             self._core.unregister(meta.get("api_key", ""), meta.get("conn_token", ""))
 
+    # ── LLM 规则提取（对等 VM 版 rules/extract） ─────────────────────
+
+    async def _extract_rule(self, content: str) -> dict:
+        # 复用解析器的 LLM 客户端（Workers AI 或第三方，与 _get_parser 一致）
+        client = getattr(self._get_parser(), "llm_client", None)
+        if client is None:
+            return {"error": "未配置 LLM（Workers AI binding 或 LLM_API_KEY），无法智能提取"}
+        prompt = (
+            "你是交易信号正则规则专家。给定一条中文喊单示例，生成一条 Python 正则（re 模块、"
+            "配合 re.IGNORECASE 使用）用于匹配同类表达，并判断其信号类型。\n"
+            f"喊单示例：{content}\n\n"
+            '只输出 JSON：{"kind": "open_long|open_short|close|close_all", '
+            '"pattern": "正则表达式", "explanation": "一句话解释匹配逻辑"}'
+        )
+        try:
+            result = await client.chat_json(prompt)
+        except Exception as e:
+            return {"error": f"LLM 提取失败: {e}"}
+        import re as _re
+        pattern = result.get("pattern", "")
+        try:
+            _re.compile(pattern)
+        except _re.error as e:
+            return {"error": f"LLM 生成的正则无效: {e}", "raw": result}
+        return {"kind": result.get("kind", ""), "pattern": pattern,
+                "explanation": result.get("explanation", "")}
+
     # ── 消息 → 解析 → 广播 ──────────────────────────────────────────
 
     async def _ingest(self, msg: dict) -> dict:
@@ -250,6 +414,14 @@ class GatewayBroadcasterDO(DurableObject):
         event_id = msg.get("event_id", "")
         if event_id and self._core.seen_event(event_id):
             return {"status": "duplicate", "event_id": event_id}
+
+        # 源级开关：停用的源直接丢弃（对等 VM 版 collector toggle）
+        status = self._core.touch_source(
+            msg.get("collector_name", "") or msg.get("source_type", ""),
+            msg.get("source_type", ""),
+        )
+        if status == "disabled":
+            return {"status": "source_disabled"}
 
         history = self._core.recent_history()
         parser = self._get_parser()
