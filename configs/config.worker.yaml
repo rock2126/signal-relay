@@ -33,6 +33,6 @@ source_rules:
   '[Lark]交易信号群':
     status: live
   '[TG]Orion学院主群':
-    status: disabled
+    status: live
   Telegram:
     status: live
