@@ -34,8 +34,9 @@
     // 与现网 VM Gateway 一致走 OpenRouter；升级 AI Gateway 时改为:
     // https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY>/compat
     "LLM_BASE_URL": "https://openrouter.ai/api/v1",
-    "TELEGRAM_CHAT_IDS": "",
-    "TELEGRAM_USER_IDS": "",
-    "LARK_CHAT_IDS": ""
+    // 消息来源白名单（逗号分隔多个；留空 = 不过滤，任何群/人的消息都处理）
+    "TELEGRAM_CHAT_IDS": "-1003814355506",              // TG 主群（Orion 学院）
+    "TELEGRAM_USER_IDS": "",                            // 只听指定喊单人的 TG 用户 ID，留空不限
+    "LARK_CHAT_IDS": "oc_a0b38ddb6a1216fa45994816fea66c8e"  // 飞书交易信号群
   }
 }

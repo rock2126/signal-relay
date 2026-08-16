@@ -120,3 +120,19 @@ class TestTimeWindowChecker:
         dt = datetime(2024, 1, 1, 15, 0)
         in_window, _ = is_in_trading_window(dt, [], 0, strict=False)
         assert in_window is True
+
+# ── extract_prices「看」变体（止盈看4560 / 止损看4480） ──────────────
+
+def test_extract_prices_kan_variant():
+    from src.analyzer.signal_parser import extract_prices
+
+    r = extract_prices("这个位置我觉得可以做个多，止损放4480，止盈看4560")
+    assert r["stop_loss"] == 4480.0
+    assert r["take_profit"] == 4560.0
+
+    r = extract_prices("止损看4480")
+    assert r["stop_loss"] == 4480.0
+
+    # 「看」后无数字不得误命中
+    r = extract_prices("止盈看情况再说")
+    assert "take_profit" not in r
