@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AuthError, addWorker, clearToken, deleteWorker, extractRule, getConfig,
-  getRules, getSignals, getSources, getState, getToken, getWorkers,
-  parseTest, saveRules, setToken, testRules, toggleSource, toggleWorker,
+  getPrompt, getRules, getSignals, getSources, getState, getToken, getWorkers,
+  parseTest, savePrompt, saveRules, setToken, testRules, toggleSource, toggleWorker,
 } from "./api";
 import type {
   ConfigResp, RuleKind, RuleSet, RulesResp, SignalDict, SignalEntry,
@@ -296,7 +296,55 @@ function Rules() {
         </button>
       </div>
       {extractResult && <div className="msg result inline-result mono">{extractResult}</div>}
+
+      <PromptEditor />
     </div>
+  );
+}
+
+// ── 意图 Prompt 在线编辑（对等 VM 版 /prompt，热生效） ───────────────
+
+function PromptEditor() {
+  const [custom, setCustom] = useState("");
+  const [def, setDef] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const load = useCallback(async () => {
+    const r = await getPrompt();
+    setCustom(r.custom);
+    setDef(r.default);
+    setDirty(false);
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const onSave = async (value: string) => {
+    try {
+      const r = await savePrompt(value);
+      setMsg(r.error ? `❌ ${r.error}` : "已保存，热生效 ✅");
+      if (!r.error) void load();
+    } catch (e) {
+      setMsg(String(e));
+    }
+  };
+
+  return (
+    <>
+      <h3>意图识别 Prompt（留空 = 内置默认；必须保留 {"{history_section} {learning_section} {skills_section} {message}"} 占位符）</h3>
+      <textarea
+        className="prompt-editor"
+        rows={14}
+        value={custom}
+        placeholder={def}
+        onChange={(e) => { setCustom(e.target.value); setDirty(true); }}
+      />
+      <div className="rule-actions">
+        <button onClick={() => void onSave(custom)} disabled={!dirty}>保存 Prompt</button>
+        <button className="link" onClick={() => { setCustom(""); void onSave(""); }}>还原内置默认</button>
+        {msg && <span className="muted">{msg}</span>}
+      </div>
+    </>
   );
 }
 

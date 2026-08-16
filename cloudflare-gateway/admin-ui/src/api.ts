@@ -54,3 +54,8 @@ export const parseTest = (content: string) =>
   api<{ signal: SignalDict }>("POST", "/admin/api/parse-test", { content });
 
 export const getConfig = () => api<ConfigResp>("GET", "/admin/api/config");
+
+export const getPrompt = () =>
+  api<{ custom: string; default: string }>("GET", "/admin/api/prompt");
+export const savePrompt = (prompt: string) =>
+  api<{ status?: string; error?: string }>("PUT", "/admin/api/prompt", { prompt });

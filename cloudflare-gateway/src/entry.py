@@ -255,6 +255,18 @@ async def admin_rules_extract(request: Request, authorization: str = Header(defa
     return await _do_call(env, "POST", "/rules/extract", await request.json())
 
 
+@app.get("/admin/api/prompt")
+async def admin_get_prompt(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "GET", "/prompt")
+
+
+@app.put("/admin/api/prompt")
+async def admin_put_prompt(request: Request, authorization: str = Header(default="")):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "PUT", "/prompt", await request.json())
+
+
 @app.get("/admin/api/config")
 async def admin_config_view(request: Request, authorization: str = Header(default="")):
     """配置只读视图：非敏感 vars + 密钥就位状态。修改需 wrangler vars/secret + 部署。"""

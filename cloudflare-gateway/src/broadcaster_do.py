@@ -15,6 +15,7 @@ WS 帧协议 = SSE data 帧的同一 JSON：
 """
 
 import json
+from typing import Optional
 
 from workers import DurableObject, Response
 
@@ -95,6 +96,26 @@ class GatewayBroadcasterDO(DurableObject):
             backlog=int(getattr(env, "SIGNAL_BACKLOG", "200") or "200"),
         )
         self._parser = None
+        # 自定义意图 Prompt（DO 重启后从存储恢复；默认值先留档）
+        from vendor.analyzer import signal_parser as _sp
+        self._default_intent_prompt = _sp.INTENT_PROMPT
+        custom_prompt = self._core.kv_get("parser_prompt")
+        if custom_prompt:
+            _sp.INTENT_PROMPT = custom_prompt
+
+    _PROMPT_PLACEHOLDERS = ("history_section", "learning_section", "skills_section", "message")
+
+    def _apply_prompt(self, prompt: str) -> Optional[str]:
+        """校验并热应用自定义 Prompt。Returns 错误信息或 None。"""
+        from vendor.analyzer import signal_parser as _sp
+        target = prompt or self._default_intent_prompt
+        try:
+            target.format(**{k: "x" for k in self._PROMPT_PLACEHOLDERS})
+        except (KeyError, IndexError, ValueError) as e:
+            return f"Prompt 模板无效（必须保留 {{{'}/{'.join(self._PROMPT_PLACEHOLDERS)}}} 占位符）: {e}"
+        self._core.kv_set("parser_prompt", prompt)
+        _sp.INTENT_PROMPT = target
+        return None
 
     # ── 解析器（isolate 内惰性单例，vendor 自 relay src/analyzer） ────
 
@@ -235,6 +256,20 @@ class GatewayBroadcasterDO(DurableObject):
             msg = {"content": body.get("content", ""), "sender_name": "规则测试",
                    "source_type": "test", "source_name": "规则测试", "collector_name": "AdminUI"}
             return _json_response({"signal": build_signal_dict(signal, msg, symbol)})
+
+        # ── Prompt 管理（对等 VM 版 /prompt：在线编辑意图识别提示词，热生效） ──
+        if path == "/prompt":
+            if method == "GET":
+                return _json_response({
+                    "custom": self._core.kv_get("parser_prompt") or "",
+                    "default": self._default_intent_prompt,
+                })
+            if method == "PUT":
+                body = json.loads(await request.text())
+                err = self._apply_prompt(body.get("prompt", "") or "")
+                if err:
+                    return _json_response({"error": err}, status=400)
+                return _json_response({"status": "ok"})
 
         if method == "POST" and path == "/rules/extract":
             body = json.loads(await request.text())
