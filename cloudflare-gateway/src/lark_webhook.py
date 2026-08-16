@@ -13,7 +13,9 @@ import time
 from base64 import b64decode
 from typing import Optional
 
-# AES-256-GCM 解密双实现：
+# 飞书官方加密方案：AES-256-CBC，密钥 = SHA256(Encrypt Key 字符串)，
+# 密文 = Base64(iv[16] + ciphertext)，PKCS7 填充。
+# 解密双实现：
 # - Workers (Pyodide): WebCrypto FFI —— PyPI 的 cryptography wheel 在
 #   Pyodide 下 import 即 WASM abort，绝不能在该环境导入
 # - 本地/VM: cryptography（惰性导入，仅解密路径需要）
@@ -49,41 +51,43 @@ def verify_signature(
     return signature == expected
 
 
-async def _webcrypto_aes_gcm_decrypt(key: bytes, nonce: bytes, ciphertext_with_tag: bytes) -> bytes:
-    """Workers 环境下用浏览器级 WebCrypto 做 AES-256-GCM 解密。"""
+async def _webcrypto_aes_cbc_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
+    """Workers 环境下用 WebCrypto 做 AES-256-CBC 解密（自动去 PKCS7 填充）。"""
     import js
     from pyodide.ffi import to_js
 
     algo = js.Object.new()
-    algo.name = "AES-GCM"
+    algo.name = "AES-CBC"
     crypto_key = await js.crypto.subtle.importKey(
         "raw", to_js(key), algo, False, to_js(["decrypt"]),
     )
     params = js.Object.new()
-    params.name = "AES-GCM"
-    params.iv = to_js(nonce)
-    buf = await js.crypto.subtle.decrypt(params, crypto_key, to_js(ciphertext_with_tag))
+    params.name = "AES-CBC"
+    params.iv = to_js(iv)
+    buf = await js.crypto.subtle.decrypt(params, crypto_key, to_js(ciphertext))
     return bytes(js.Uint8Array.new(buf).to_py())
 
 
 async def decrypt_event(event_data: dict, encrypt_key: str) -> Optional[dict]:
-    """解密加密事件；未加密原样返回；解密失败返回 None（事件丢弃）。"""
+    """解密加密事件（飞书官方 AES-256-CBC 方案）；未加密原样返回；失败返回 None。"""
     if not encrypt_key:
         return event_data
     encrypt_data = event_data.get("encrypt")
     if not encrypt_data:
         return event_data
     try:
-        key = b64decode(encrypt_key)
+        key = hashlib.sha256(encrypt_key.encode()).digest()
         encrypted = b64decode(encrypt_data)
-        nonce = encrypted[:12]
-        ciphertext_with_tag = encrypted[12:]
+        iv = encrypted[:16]
+        ciphertext = encrypted[16:]
         if _IS_WORKERS:
-            decrypted = await _webcrypto_aes_gcm_decrypt(key, nonce, ciphertext_with_tag)
+            decrypted = await _webcrypto_aes_cbc_decrypt(key, iv, ciphertext)
         else:
-            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-            decrypted = AESGCM(key).decrypt(nonce, ciphertext_with_tag, None)
+            decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+            padded = decryptor.update(ciphertext) + decryptor.finalize()
+            decrypted = padded[: -padded[-1]]  # PKCS7 去填充
         return json.loads(decrypted.decode())
     except Exception:
         return None

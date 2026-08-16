@@ -17,7 +17,7 @@ from base64 import b64decode
 from datetime import datetime
 from typing import Optional
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from loguru import logger
 
 from lark_oapi.ws.client import Client
@@ -316,8 +316,8 @@ class LarkCollector(BaseCollector):
     def decrypt_event(self, event_data: dict) -> dict:
         """解密加密的事件数据
 
-        飞书加密使用 AES-256-GCM
-        格式：Base64(nonce[12字节] + ciphertext + tag[16字节])
+        飞书官方加密方案：AES-256-CBC
+        密钥 = SHA256(Encrypt Key 字符串)，密文 = Base64(iv[16] + ciphertext)，PKCS7 填充
         """
         if not self.encrypt_key:
             return event_data
@@ -327,19 +327,14 @@ class LarkCollector(BaseCollector):
             return event_data
 
         try:
-            # Base64 解码密钥（飞书后台显示的是 Base64 编码的密钥）
-            key = b64decode(self.encrypt_key)
-
-            # Base64 解码加密数据
+            key = hashlib.sha256(self.encrypt_key.encode()).digest()
             encrypted = b64decode(encrypt_data)
+            iv = encrypted[:16]
+            ciphertext = encrypted[16:]
 
-            # 提取 nonce（前12字节）和密文
-            nonce = encrypted[:12]
-            ciphertext_with_tag = encrypted[12:]
-
-            # AES-GCM 解密
-            aesgcm = AESGCM(key)
-            decrypted = aesgcm.decrypt(nonce, ciphertext_with_tag, None)
+            decryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+            padded = decryptor.update(ciphertext) + decryptor.finalize()
+            decrypted = padded[: -padded[-1]]  # PKCS7 去填充
 
             return json.loads(decrypted.decode())
 

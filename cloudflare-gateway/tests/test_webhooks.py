@@ -6,7 +6,7 @@ import os
 import time
 from base64 import b64encode
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 import lark_webhook
 import tg_webhook
@@ -89,23 +89,33 @@ def test_lark_signature_expired_timestamp():
     assert not lark_webhook.verify_signature(ts, "n", sig, "{}", encrypt_key="k")
 
 
-# ── Lark 解密（AES-256-GCM，与 relay collector/lark.py 同格式） ──────
+# ── Lark 解密（飞书官方 AES-256-CBC：key=SHA256(EncryptKey), iv[16]+ct, PKCS7） ──
+
+def lark_encrypt(key_str: str, payload: dict) -> str:
+    """按飞书官方方案加密（测试/探针共用）。"""
+    key = hashlib.sha256(key_str.encode()).digest()
+    iv = os.urandom(16)
+    data = json.dumps(payload).encode()
+    pad = 16 - len(data) % 16
+    data += bytes([pad]) * pad
+    enc = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    return b64encode(iv + enc.update(data) + enc.finalize()).decode()
+
 
 async def test_lark_decrypt_roundtrip():
-    raw_key = os.urandom(32)
-    encrypt_key_b64 = b64encode(raw_key).decode()
-    plaintext = json.dumps({"header": {"event_type": "im.message.receive_v1"}, "event": {}})
-    nonce = os.urandom(12)
-    ciphertext = AESGCM(raw_key).encrypt(nonce, plaintext.encode(), None)
-    payload = {"encrypt": b64encode(nonce + ciphertext).decode()}
-
-    out = await lark_webhook.decrypt_event(payload, encrypt_key_b64)
+    payload = {"encrypt": lark_encrypt("my-encrypt-key", {"header": {"event_type": "im.message.receive_v1"}, "event": {}})}
+    out = await lark_webhook.decrypt_event(payload, "my-encrypt-key")
     assert out is not None
     assert out["header"]["event_type"] == "im.message.receive_v1"
 
 
+async def test_lark_decrypt_wrong_key_returns_none():
+    payload = {"encrypt": lark_encrypt("key-a", {"type": "url_verification"})}
+    assert await lark_webhook.decrypt_event(payload, "key-b") is None
+
+
 async def test_lark_decrypt_failure_returns_none():
-    assert await lark_webhook.decrypt_event({"encrypt": "not-base64!!"}, b64encode(os.urandom(32)).decode()) is None
+    assert await lark_webhook.decrypt_event({"encrypt": "not-base64!!"}, "any-key") is None
 
 
 async def test_lark_no_key_passthrough():

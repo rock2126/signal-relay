@@ -84,28 +84,36 @@ async def lark_webhook_route(request: Request):
     body = (await request.body()).decode("utf-8")
     event_data = json.loads(body)
 
-    # URL 验证（配置事件订阅地址时飞书回调）
+    # URL 验证（明文形态，未启用加密时）
     if event_data.get("type") == "url_verification":
         return {"challenge": event_data.get("challenge", "")}
 
     encrypt_key = getattr(env, "LARK_ENCRYPT_KEY", "") or ""
     verification_token = getattr(env, "LARK_VERIFICATION_TOKEN", "") or ""
-    if not lark_webhook.verify_signature(
-        request.headers.get("X-Lark-Request-Timestamp", ""),
-        request.headers.get("X-Lark-Request-Nonce", ""),
-        request.headers.get("X-Lark-Signature", ""),
-        body,
-        encrypt_key=encrypt_key,
-        verification_token=verification_token,
+
+    # 事件请求带签名头则验签；URL 验证请求可能不带签名头，
+    # 由解密后的 token 字段校验来源
+    ts = request.headers.get("X-Lark-Request-Timestamp", "")
+    nonce = request.headers.get("X-Lark-Request-Nonce", "")
+    signature = request.headers.get("X-Lark-Signature", "")
+    has_sig = bool(ts and nonce and signature)
+    if has_sig and not lark_webhook.verify_signature(
+        ts, nonce, signature, body,
+        encrypt_key=encrypt_key, verification_token=verification_token,
     ):
         raise HTTPException(status_code=401, detail="signature verification failed")
 
     decrypted = await lark_webhook.decrypt_event(event_data, encrypt_key)
     if decrypted is None:
         return {"status": "ignored"}
-    # 解密后可能内嵌 url_verification
+    # 加密形态的 url_verification：解密后校验 token 再回 challenge
     if decrypted.get("type") == "url_verification":
+        if verification_token and decrypted.get("token", "") != verification_token:
+            raise HTTPException(status_code=401, detail="bad verification token")
         return {"challenge": decrypted.get("challenge", "")}
+    # 真实事件必须带合法签名
+    if not has_sig:
+        raise HTTPException(status_code=401, detail="missing signature")
 
     chat_ids_raw = getattr(env, "LARK_CHAT_IDS", "") or ""
     chat_ids = {c.strip() for c in chat_ids_raw.split(",") if c.strip()}
