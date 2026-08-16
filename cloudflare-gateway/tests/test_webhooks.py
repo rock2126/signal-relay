@@ -154,3 +154,21 @@ def test_lark_extract_filters():
     assert lark_webhook.extract_message(_lark_event(sender="ou_2"), user_ids={"ou_1"}) is None
     assert lark_webhook.extract_message(_lark_event(msg_type="image")) is None
     assert lark_webhook.extract_message({"header": {"event_type": "other"}}) is None
+
+
+def test_lark_extract_post_rich_text():
+    """post 富文本消息（真实飞书客户端带格式喊单）"""
+    event = _lark_event()
+    event["event"]["message"]["message_type"] = "post"
+    event["event"]["message"]["content"] = json.dumps({
+        "title": "",
+        "content": [[{"tag": "text", "text": "现在多 4400", "style": []}],
+                    [{"tag": "text", "text": "止损4380", "style": []}]],
+    })
+    msg = lark_webhook.extract_message(event)
+    assert msg is not None
+    assert msg["content"] == "现在多 4400\n止损4380"
+
+    # 非文本类型（图片）仍忽略
+    event["event"]["message"]["message_type"] = "image"
+    assert lark_webhook.extract_message(event) is None

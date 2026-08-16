@@ -124,15 +124,30 @@ def extract_message(
     if user_ids and sender_id not in user_ids:
         return None
 
-    if message.get("message_type", "") != "text":
+    msg_type = message.get("message_type", "")
+    if msg_type not in ("text", "post"):
         return None
 
     content_json = message.get("content", "{}")
     try:
         content_data = json.loads(content_json) if isinstance(content_json, str) else content_json
-        content = content_data.get("text", "")
     except json.JSONDecodeError:
-        content = str(content_json)
+        content_data = {"text": str(content_json)}
+
+    if msg_type == "text":
+        content = content_data.get("text", "")
+    else:
+        # post 富文本：标题 + 逐行拼接所有 text 段（飞书客户端带格式的喊单常为此类型）
+        parts = []
+        title = content_data.get("title", "")
+        if title:
+            parts.append(title)
+        for line in content_data.get("content") or []:
+            segs = [seg.get("text", "") for seg in line if seg.get("tag") == "text"]
+            if segs:
+                parts.append("".join(segs))
+        content = "\n".join(parts)
+
     if not content.strip():
         return None
 
