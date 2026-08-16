@@ -18,6 +18,11 @@ executor:
     magic: 234000
     ea_bridge: true
     ea_bridge_dir: ''
+    # Manager API 模式（自家 MT5 服务器账户，无需终端；开启后忽略 ea_bridge）
+    # manager_api: true
+    # manager_api_url: ${MANAGER_API_URL:}
+    # manager_api_token: ${MANAGER_API_TOKEN:}
+    # login: ${MT5_LOGIN:0}
 trading:
   strict_time_window: false
   initial_balance: ${INITIAL_BALANCE:0}

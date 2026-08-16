@@ -35,6 +35,7 @@ from .mt5_like import MT5LikeExecutor
 from ..executor.silicon_mt5 import SiliconMT5Executor
 from ..executor.mt5_gui import MT5GUIExecutor
 from ..executor.mt5_ea import MT5EAExecutor
+from ..executor.manager_api import ManagerAPIExecutor
 from ..executor.mock import MockExecutor
 from ..executor.browser import BrowserAutomation
 from ..notify import init_notifier, notify_trade, notify_startup
@@ -359,7 +360,10 @@ class RelayAgent:
             logger.info("Executor: Bifu (Playwright)")
 
         elif exchange == "mt5" and executor_config.mt5.enabled:
-            if executor_config.mt5.docker_bridge:
+            if executor_config.mt5.manager_api:
+                self.executor = ManagerAPIExecutor.from_settings(self.settings)
+                logger.info("Executor: MT5 (Manager API)")
+            elif executor_config.mt5.docker_bridge:
                 self.executor = SiliconMT5Executor.from_settings(self.settings)
                 logger.info("Executor: MT5 (macOS Docker Bridge)")
             elif executor_config.mt5.ea_bridge:

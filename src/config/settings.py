@@ -112,6 +112,10 @@ class MT5ExecutorConfig(BaseModel):
     # EA Bridge mode for macOS (native MT5 via MQL5 EA, file-based protocol)
     ea_bridge: bool = False
     ea_bridge_dir: str = ""  # 留空自动检测 Wine MQL5/Files 路径
+    # Manager API mode — 经 mt5-manager-api HTTP 服务直连自家 MT5 服务器，无需终端
+    manager_api: bool = False
+    manager_api_url: str = ""    # 如 http://mt-manager-api:8080
+    manager_api_token: str = ""  # X-Internal-Token（服务端 AUTH_ENABLED 时必填）
 
 
 class ExecutorConfig(BaseModel):

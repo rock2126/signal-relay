@@ -1,0 +1,27 @@
+[project]
+name = "signal-relay-gateway"
+version = "0.1.0"
+description = "signal-relay Gateway on Cloudflare Python Workers"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "httpx",
+    "loguru",
+    "cryptography",
+    "pydantic",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+]
+# 部署工具链单独一组：uv run --group deploy pywrangler dev
+deploy = [
+    "workers-py",
+    "workers-runtime-sdk",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+pythonpath = ["src"]

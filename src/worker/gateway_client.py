@@ -91,6 +91,10 @@ class GatewayClient:
                 await asyncio.sleep(self._reconnect_interval)
 
     async def _connect_and_receive(self) -> None:
+        # 传输自动选择：ws:// / wss:// 走 WebSocket，其余走 SSE（默认）
+        if self._gateway_url.startswith(("ws://", "wss://")):
+            await self._connect_and_receive_ws()
+            return
         url = f"{self._gateway_url}/worker/stream"
         params = {
             "api_key": self._api_key,
@@ -113,6 +117,45 @@ class GatewayClient:
                     await self._handle_sse_line(line)
             self._connected = False
 
+    async def _connect_and_receive_ws(self) -> None:
+        """WebSocket 传输：每条文本消息 = SSE data 帧的同一 JSON entry。
+
+        服务端事件帧 {"event": "connected"|"disconnect", ...} 与信号 entry
+        {"seq", "ts", "signal"} 共用一条消息流。
+        """
+        from urllib.parse import urlencode
+
+        import websockets
+
+        qs = urlencode({
+            "api_key": self._api_key,
+            "last_seq": self._last_seq,
+            "worker_id": self._worker_id,
+        })
+        url = f"{self._gateway_url}/worker/stream?{qs}"
+        logger.info(
+            f"Connecting to Gateway (WS): {self._gateway_url} "
+            f"(worker_id={self._worker_id}, last_seq={self._last_seq})"
+        )
+        async with websockets.connect(url, ping_interval=20, ping_timeout=20) as ws:
+            self._connected = True
+            logger.info("Gateway WebSocket connected")
+            async for raw in ws:
+                if not self._running:
+                    break
+                try:
+                    frame = json.loads(raw)
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                event = frame.get("event")
+                if event == "connected":
+                    continue
+                if event == "disconnect":
+                    logger.info("Gateway sent disconnect event (WS); will reconnect")
+                    break
+                await self._process_entry(frame)
+        self._connected = False
+
     async def _handle_sse_line(self, line: str) -> None:
         # Track the SSE `event:` field so event-typed frames (e.g. disconnect)
         # aren't misread as signal data. The server ends the stream after a
@@ -132,7 +175,10 @@ class GatewayClient:
             entry = json.loads(line[6:])
         except json.JSONDecodeError:
             return
+        await self._process_entry(entry)
 
+    async def _process_entry(self, entry: dict) -> None:
+        """处理一条信号 entry（SSE 与 WebSocket 传输共用）。"""
         seq = entry.get("seq", 0)
         if seq:
             self._last_seq = seq  # in-memory only; persisted after successful execution

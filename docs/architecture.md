@@ -127,6 +127,7 @@ signal-relay/
 │   │   ├── _base_mt5.py            # BaseMT5Executor (交易逻辑基类)
 │   │   ├── mt5.py                  # MT5Executor (Windows 原生 API)
 │   │   ├── mt5_ea.py               # MT5EAExecutor (EA Bridge 文件协议, 跨平台)
+│   │   ├── manager_api.py          # ManagerAPIExecutor (mt5-manager-api HTTP, 无终端)
 │   │   ├── silicon_mt5.py          # SiliconMT5Executor (Docker 桥, 已边缘化)
 │   │   ├── mt5_gui.py              # MT5 GUI 自动化 (deprecated)
 │   │   ├── bifu.py / browser.py    # Bifu Playwright (deprecated)

@@ -1,0 +1,146 @@
+"""Telegram / Lark webhook 提取与验签测试"""
+
+import hashlib
+import json
+import os
+import time
+from base64 import b64encode
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+import lark_webhook
+import tg_webhook
+
+
+# ── Telegram ────────────────────────────────────────────────────────
+
+def _tg_update(text="现在多 4500", chat_id=-100123, user_id=777, key="message"):
+    return {
+        "update_id": 1,
+        key: {
+            "message_id": 42,
+            "date": int(time.time()),
+            "chat": {"id": chat_id, "title": "信号群"},
+            "from": {"id": user_id, "first_name": "张", "last_name": "三"},
+            "text": text,
+        },
+    }
+
+
+def test_tg_extract_basic():
+    msg = tg_webhook.extract_message(_tg_update(), chat_ids={-100123})
+    assert msg is not None
+    assert msg["content"] == "现在多 4500"
+    assert msg["sender_name"] == "张 三"
+    assert msg["source_type"] == "telegram"
+    assert msg["source_name"] == "信号群"
+    assert not msg["is_edit"]
+
+
+def test_tg_chat_filter():
+    assert tg_webhook.extract_message(_tg_update(chat_id=-999), chat_ids={-100123}) is None
+    # 空集合 = 不过滤
+    assert tg_webhook.extract_message(_tg_update(chat_id=-999), chat_ids=set()) is not None
+
+
+def test_tg_user_filter():
+    assert tg_webhook.extract_message(_tg_update(user_id=888), user_ids={777}) is None
+    assert tg_webhook.extract_message(_tg_update(user_id=777), user_ids={777}) is not None
+
+
+def test_tg_channel_post_and_edit():
+    assert tg_webhook.extract_message(_tg_update(key="channel_post")) is not None
+    edited = tg_webhook.extract_message(_tg_update(key="edited_message"))
+    assert edited is not None and edited["is_edit"]
+
+
+def test_tg_non_text_ignored():
+    update = {"update_id": 1, "message": {"message_id": 1, "chat": {"id": 1}, "photo": []}}
+    assert tg_webhook.extract_message(update) is None
+
+
+def test_parse_id_set():
+    assert tg_webhook.parse_id_set("-100123, 777,,abc") == {-100123, 777}
+    assert tg_webhook.parse_id_set("") == set()
+
+
+# ── Lark 验签 ───────────────────────────────────────────────────────
+
+def _lark_sign(ts, nonce, key, body):
+    return hashlib.sha256((ts + nonce + key + body).encode()).hexdigest()
+
+
+def test_lark_signature_roundtrip():
+    ts = str(int(time.time()))
+    body = '{"event": {}}'
+    sig = _lark_sign(ts, "n0nce", "ekey", body)
+    assert lark_webhook.verify_signature(ts, "n0nce", sig, body, encrypt_key="ekey")
+    assert not lark_webhook.verify_signature(ts, "n0nce", "bad", body, encrypt_key="ekey")
+    # encrypt_key 优先于 verification_token
+    assert not lark_webhook.verify_signature(
+        ts, "n0nce", _lark_sign(ts, "n0nce", "vtoken", body), body,
+        encrypt_key="ekey", verification_token="vtoken",
+    )
+
+
+def test_lark_signature_expired_timestamp():
+    ts = str(int(time.time()) - 600)
+    sig = _lark_sign(ts, "n", "k", "{}")
+    assert not lark_webhook.verify_signature(ts, "n", sig, "{}", encrypt_key="k")
+
+
+# ── Lark 解密（AES-256-GCM，与 relay collector/lark.py 同格式） ──────
+
+def test_lark_decrypt_roundtrip():
+    raw_key = os.urandom(32)
+    encrypt_key_b64 = b64encode(raw_key).decode()
+    plaintext = json.dumps({"header": {"event_type": "im.message.receive_v1"}, "event": {}})
+    nonce = os.urandom(12)
+    ciphertext = AESGCM(raw_key).encrypt(nonce, plaintext.encode(), None)
+    payload = {"encrypt": b64encode(nonce + ciphertext).decode()}
+
+    out = lark_webhook.decrypt_event(payload, encrypt_key_b64)
+    assert out is not None
+    assert out["header"]["event_type"] == "im.message.receive_v1"
+
+
+def test_lark_decrypt_failure_returns_none():
+    assert lark_webhook.decrypt_event({"encrypt": "not-base64!!"}, b64encode(os.urandom(32)).decode()) is None
+
+
+def test_lark_no_key_passthrough():
+    data = {"event": {"x": 1}}
+    assert lark_webhook.decrypt_event(data, "") is data
+
+
+# ── Lark 事件提取 ───────────────────────────────────────────────────
+
+def _lark_event(text="止损调到 4480", chat_id="oc_abc", sender="ou_1", msg_type="text"):
+    return {
+        "header": {"event_type": "im.message.receive_v1", "event_id": "evt_1"},
+        "event": {
+            "message": {
+                "message_id": "om_1",
+                "chat_id": chat_id,
+                "message_type": msg_type,
+                "content": json.dumps({"text": text}),
+                "create_time": str(int(time.time() * 1000)),
+            },
+            "sender": {"sender_id": {"open_id": sender}},
+        },
+    }
+
+
+def test_lark_extract_basic():
+    msg = lark_webhook.extract_message(_lark_event(), chat_ids={"oc_abc"})
+    assert msg is not None
+    assert msg["content"] == "止损调到 4480"
+    assert msg["event_id"] == "evt_1"
+    assert msg["source_type"] == "lark"
+
+
+def test_lark_extract_filters():
+    assert lark_webhook.extract_message(_lark_event(chat_id="oc_other"), chat_ids={"oc_abc"}) is None
+    assert lark_webhook.extract_message(_lark_event(sender="ou_2"), user_ids={"ou_1"}) is None
+    assert lark_webhook.extract_message(_lark_event(msg_type="image")) is None
+    assert lark_webhook.extract_message({"header": {"event_type": "other"}}) is None

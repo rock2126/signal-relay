@@ -28,3 +28,4 @@ configs/.worker_gateway_state_*.json
 
 # generated at first startup, cleartext
 configs/admin_initial_password.txt
+cloudflare-gateway/python_modules/
