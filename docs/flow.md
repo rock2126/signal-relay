@@ -86,6 +86,7 @@ state (AgentState)
 ```
 
 辅助方法：
+
 - `is_duplicate_id()` / `add_processed_id()` — 消息去重
 - `is_duplicate_ticket()` / `add_sl_tp_ticket()` — SL/TP 去重
 - `append_history()` — 滚动消息历史

@@ -42,6 +42,7 @@ copy .env.example .env
 ```
 
 **交易时段已配置为北京时间**：
+
 - 12:00 - 13:00
 - 16:00 - 17:00
 - 20:00 - 21:00
@@ -77,6 +78,7 @@ schtasks /create /tn "Relay" /tr "C:\relay\.venv\Scripts\pythonw.exe C:\relay\ma
 ```
 
 或通过图形界面：
+
 1. 打开 "任务计划程序" (`taskschd.msc`)
 2. 创建基本任务
 3. 名称: `Relay Trading Agent`
@@ -143,6 +145,7 @@ curl -X POST http://localhost:8080/stop
 ## 时区说明
 
 系统已配置为北京时间 (UTC+8)：
+
 - 消息时间自动转换为北京时间
 - trading_hours 配置的时段为北京时间
 - 日志中显示 "Beijing time" 标识
