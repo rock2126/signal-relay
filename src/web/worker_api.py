@@ -1,7 +1,5 @@
-"""Worker Admin API routes — chat test, dashboard, stream, sources toggle."""
+"""Worker Admin API routes — chat test, dashboard, sources toggle."""
 
-import asyncio as _asyncio
-import json as _json
 import re
 import shutil
 import time
@@ -10,7 +8,6 @@ from typing import Any
 
 import yaml
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
 from loguru import logger
 
 router = APIRouter()
@@ -305,57 +302,6 @@ async def detect_bridge_dir():
         if p.exists():
             return {"path": str(p)}
     return {"path": ""}
-
-
-@router.get("/stream")
-async def sse_stream(request: Request):
-    """SSE endpoint for real-time dashboard updates (heartbeat + signals)."""
-    agent = request.app.state.agent if hasattr(request.app.state, "agent") else None
-    if not agent:
-        raise HTTPException(status_code=503, detail="Agent not running")
-
-    executor = agent.executor
-    if not hasattr(executor, "sse_subscribe"):
-        raise HTTPException(status_code=503, detail="SSE not available for this executor")
-
-    queue = executor.sse_subscribe()
-
-    async def generator():
-        try:
-            # Send initial state immediately
-            try:
-                hb = executor._heartbeat_data()
-            except AttributeError:
-                hb = None
-            if hb:
-                yield f"event: heartbeat\ndata: {_json.dumps(hb)}\n\n"
-
-            # Replay recent signal and trade history
-            for s in getattr(executor, '_signal_history', []):
-                yield f"event: signal\ndata: {_json.dumps(s)}\n\n"
-            for t in getattr(executor, '_trade_history', []):
-                yield f"event: trade\ndata: {_json.dumps(t)}\n\n"
-
-            while True:
-                try:
-                    msg = await _asyncio.wait_for(queue.get(), timeout=15.0)
-                    yield f"event: {msg['event']}\ndata: {_json.dumps(msg['data'])}\n\n"
-                except _asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
-        except _asyncio.CancelledError:
-            pass
-        finally:
-            executor.sse_unsubscribe(queue)
-
-    return StreamingResponse(
-        generator(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
 
 
 @router.get("/state")

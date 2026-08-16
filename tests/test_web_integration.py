@@ -64,17 +64,3 @@ class TestDashboard:
         assert r.status_code in (200, 503)
 
 
-class TestSSE:
-    """SSE streaming endpoint tests."""
-
-    def test_sse_returns_eventstream(self, client):
-        # 流式打开只验证响应头，避免吸入无限 SSE 流
-        with client.stream("GET", "/admin/api/stream") as r:
-            if r.status_code == 200:
-                assert "text/event-stream" in r.headers.get("content-type", "")
-            else:
-                assert r.status_code == 503
-
-    def test_sse_unauthorized(self):
-        r = _unauth_client().get("/admin/api/stream")
-        assert r.status_code in (401, 403)

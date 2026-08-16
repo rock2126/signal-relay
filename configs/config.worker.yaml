@@ -13,7 +13,7 @@ executor:
   default_exchange: mt5
   mt5:
     enabled: true
-    symbol: BTCUSD  # 周末 E2E 用 crypto，工作日换回 XAUUSD
+    symbol: BTCUSD  # 周末测试用；周一开市换回 XAUUSD
     default_amount: 0.01
     magic: 234000
     ea_bridge: false
@@ -39,4 +39,6 @@ source_rules:
   '[TG]Orion学院主群':
     status: live
   Telegram:
+    status: live
+  Lark:
     status: live
