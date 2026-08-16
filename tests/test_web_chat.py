@@ -17,7 +17,9 @@ def client():
     app.state.agent = agent
 
     c = TestClient(app)
-    c.post("/admin/login", data={"password": "test"})
+    # Headless：无登录页，走本机免密通道
+    import src.web.auth as _auth
+    _auth.is_local_request = lambda host, xff=None: True
     return c
 
 

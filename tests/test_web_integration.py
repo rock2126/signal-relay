@@ -8,7 +8,9 @@ def client():
     from src.web.auth import update_password
     update_password("test")
     c = TestClient(app)
-    c.post("/admin/login", data={"password": "test"})
+    # Headless：无登录页，走本机免密通道
+    import src.web.auth as _auth
+    _auth.is_local_request = lambda host, xff=None: True
     return c
 
 
@@ -35,12 +37,6 @@ def test_full_rule_test_flow(client):
         assert resp.json()["matched"] is expected, f"'{text}' should {'match' if expected else 'not match'} {rule_type}"
 
 
-def test_pages_render(client):
-    for path in ["/admin/", "/admin/config", "/admin/chat", "/admin/rules"]:
-        resp = client.get(path)
-        assert resp.status_code == 200
-        assert "text/html" in resp.headers.get("content-type", "")
-
 
 def _unauth_client():
     """Return a TestClient without Authorization header for testing auth rejection."""
@@ -51,11 +47,6 @@ def _unauth_client():
 class TestDashboard:
     """Dashboard page and API tests."""
 
-    def test_page_loads(self, client):
-        r = client.get("/admin/dashboard")
-        assert r.status_code == 200
-        text = r.text.lower()
-        assert "看板" in r.text or "dashboard" in text
 
     def test_state_api(self, client):
         r = client.get("/admin/api/state")

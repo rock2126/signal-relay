@@ -8,15 +8,6 @@ def app_with_web():
     return app
 
 
-def test_admin_page_redirects_to_login(app_with_web):
-    """With localhost bypass, local requests to protected routes get through.
-    Remote requests would redirect to /admin/login."""
-    client = TestClient(app_with_web, raise_server_exceptions=False)
-    # Login page should still be accessible
-    resp = client.get("/admin/login")
-    assert resp.status_code == 200
-    assert "Relay" in resp.text
-
 
 def test_admin_api_requires_auth_for_remote(app_with_web):
     """Verify that remote requests without session get 401."""
@@ -34,8 +25,3 @@ def test_admin_api_requires_auth_for_remote(app_with_web):
     assert exc_info.value.status_code == 401
 
 
-def test_login_page_accessible(app_with_web):
-    client = TestClient(app_with_web)
-    resp = client.get("/admin/login")
-    assert resp.status_code == 200
-    assert "Relay" in resp.text
