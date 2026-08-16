@@ -17,10 +17,12 @@ def client():
     app.state.agent = agent
 
     c = TestClient(app)
-    # Headless：无登录页，走本机免密通道
+    # Headless：无登录页，走本机免密通道（fixture 退出时恢复，避免泄漏到未认证测试）
     import src.web.auth as _auth
+    _orig_is_local = _auth.is_local_request
     _auth.is_local_request = lambda host, xff=None: True
-    return c
+    yield c
+    _auth.is_local_request = _orig_is_local
 
 
 def test_chat_test_returns_parsed_signal(client):

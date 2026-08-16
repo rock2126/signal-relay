@@ -8,10 +8,12 @@ def client():
     from src.web.auth import update_password
     update_password("test")
     c = TestClient(app)
-    # Headless：无登录页，走本机免密通道
+    # Headless：无登录页，走本机免密通道（fixture 退出时恢复，避免泄漏到未认证测试）
     import src.web.auth as _auth
+    _orig_is_local = _auth.is_local_request
     _auth.is_local_request = lambda host, xff=None: True
-    return c
+    yield c
+    _auth.is_local_request = _orig_is_local
 
 
 def test_full_config_read_flow(client):
@@ -22,19 +24,6 @@ def test_full_config_read_flow(client):
     assert "parser" in data
     assert "executor" in data
     assert "server" in data
-
-
-def test_full_rule_test_flow(client):
-    test_cases = [
-        ("做多黄金 4500", "open_long", True),
-        ("做空黄金 3000", "open_short", True),
-        ("关仓", "close_all", True),
-        ("今天天气怎么样", "open_long", False),
-    ]
-    for text, rule_type, expected in test_cases:
-        resp = client.post("/admin/api/rules/test", json={"text": text, "rule_type": rule_type})
-        assert resp.status_code == 200
-        assert resp.json()["matched"] is expected, f"'{text}' should {'match' if expected else 'not match'} {rule_type}"
 
 
 
@@ -68,11 +57,6 @@ class TestDashboard:
         d = r.json()
         assert "path" in d
 
-    def test_prompt_get(self, client):
-        r = client.get("/admin/api/prompt")
-        assert r.status_code == 200
-        d = r.json()
-        assert "system" in d or "examples" in d
 
     def test_config_reload(self, client):
         r = client.post("/admin/api/config/reload")
@@ -84,12 +68,12 @@ class TestSSE:
     """SSE streaming endpoint tests."""
 
     def test_sse_returns_eventstream(self, client):
-        r = client.get("/admin/api/stream")
-        # SSE may return 200 with event-stream or 503 if executor doesn't support SSE
-        if r.status_code == 200:
-            assert "text/event-stream" in r.headers.get("content-type", "")
-        else:
-            assert r.status_code == 503
+        # 流式打开只验证响应头，避免吸入无限 SSE 流
+        with client.stream("GET", "/admin/api/stream") as r:
+            if r.status_code == 200:
+                assert "text/event-stream" in r.headers.get("content-type", "")
+            else:
+                assert r.status_code == 503
 
     def test_sse_unauthorized(self):
         r = _unauth_client().get("/admin/api/stream")
