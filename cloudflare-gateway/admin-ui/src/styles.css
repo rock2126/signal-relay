@@ -159,3 +159,9 @@ h3 { margin: 20px 0 10px; font-size: 14px; color: var(--muted); font-weight: 600
 .inline-result { margin-top: 4px; max-width: 100%; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .muted { color: var(--muted); }
+.prompt-editor {
+  width: 100%; background: var(--panel); border: 1px solid var(--border);
+  color: var(--text); border-radius: 8px; padding: 10px 14px;
+  font-family: ui-monospace, Menlo, monospace; font-size: 12px; resize: vertical;
+}
+.prompt-editor:focus { border-color: var(--accent); outline: none; }
