@@ -31,8 +31,8 @@ logging:
   level: DEBUG
 source_rules:
   '[Lark]交易信号群':
-    status: test
+    status: live
   '[TG]Orion学院主群':
     status: disabled
   Telegram:
-    status: test
+    status: live

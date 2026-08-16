@@ -48,7 +48,7 @@ GatewayClient
     ▼
 _execute_from_gateway_signal（Worker 侧完整安全管线）
     ├── Step 1: source_rules 门禁
-    │       新源自动注册为 test（Mock 执行）并持久化回 config.worker.yaml
+    │       新源自动注册（默认 live；worker.default_source_status 可改 test）并持久化
     │       disabled → 丢弃；live → 真实执行器
     ├── Step 2: signal_dict → TradingSignal 重建（含 entry_low/high 区间）
     ├── Step 3: 无效信号（is_valid=false）只进看板日志，不执行

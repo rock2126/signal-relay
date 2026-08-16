@@ -66,8 +66,9 @@ Gateway WebSocket connected
 
 浏览器打开本地看板 `http://localhost:8080/admin/dashboard`（本机免密）。
 
-**信号源默认 test 模式**：Gateway 推来的新信号源会自动注册为 `test`（Mock 执行），
-在看板或 `config.worker.yaml` 的 `source_rules` 里切 `live` 才真实下单。
+**新信号源默认 live（真实执行）**：Gateway 推来的新源自动注册并立即真实下单；
+如需保守模式，`config.worker.yaml` 设 `worker.default_source_status: test`（Mock 执行，
+看板确认后再切 live）。已注册源可随时在看板或 `source_rules` 中切换。
 
 ## 五、开机自启
 
@@ -128,7 +129,7 @@ WantedBy=multi-user.target
 | 问题 | 排查 |
 |------|------|
 | 连不上 Gateway | `GATEWAY_URL` 是否 `wss://gw.relaysignal.dev`；`WORKER_API_KEY` 是否有效（注册表停用即拒连） |
-| 收到信号但没执行 | 看板确认该源是否还在 `test` 模式；MT5 是否连接 |
+| 收到信号但没执行 | 看板确认该源状态（test=Mock/disabled=丢弃）；MT5 是否连接 |
 | 重启后重复下单？ | 不会——`last_seq` 持久化 + 超过 90 秒的回放信号只推进游标不执行 |
 | 通知没收到 | `LARK_WEBHOOK_URL` 是否配置；日志搜 "Lark notification" |
 | MT5 未连接 | EA Bridge：EA 是否附加、Algo Trading 是否绿色；Manager API：服务是否可达 |

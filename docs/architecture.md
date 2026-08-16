@@ -28,7 +28,7 @@
 │                 陈旧回放跳过、last_seq 持久化）                   │
 │                           ▼                                     │
 │  _execute_from_gateway_signal：Worker 侧完整安全管线             │
-│    source_rules 门禁（新源默认 test）→ 金额校验 → 风控门控        │
+│    source_rules 门禁（新源默认 live，可配 test）→ 金额校验 → 风控门控        │
 │    → 频率限制 → 执行 → Session 注册 → 通知                       │
 │                           ▼                                     │
 │  执行器（三通道）: ManagerAPIExecutor（HTTP，无终端）             │

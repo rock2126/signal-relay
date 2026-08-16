@@ -1142,8 +1142,9 @@ class RelayAgent:
                 rules = getattr(self.settings, 'source_rules', {})
                 if cname not in rules:
                     from src.config.settings import WorkerSourceConfig
-                    self.settings.source_rules[cname] = WorkerSourceConfig(status="test")
-                    logger.info(f"{trace_prefix}New source discovered: {cname} (default: test mode)")
+                    _default = self.settings.worker.default_source_status
+                    self.settings.source_rules[cname] = WorkerSourceConfig(status=_default)
+                    logger.info(f"{trace_prefix}New source discovered: {cname} (default: {_default} mode)")
                     self._save_source_rules()
                 rule = rules[cname]
                 if rule.status == "disabled":

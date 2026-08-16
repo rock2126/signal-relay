@@ -31,7 +31,7 @@ Telegram Webhook ─┐
            ▼      ▼      ▼
         Worker  Worker  Worker      ← 本仓库（mode: worker）
            │
-           ├── source_rules（新源默认 test，人工切 live）
+           ├── source_rules（新源默认 live；可配 test 保守模式）
            ├── 风控：gate / guard / breakeven / learning
            ├── SL/TP 监控 + Session + 通知
            └── MT5 执行：Manager API（无终端）/ EA Bridge / 原生 API
@@ -44,7 +44,7 @@ Telegram Webhook ─┐
 | 消息源 | TG Webhook + 飞书事件订阅（text/post 富文本），白名单过滤 |
 | LLM 解析 | Workers AI（llama-fast，1-2s）意图识别 + 正则提参，规则/Prompt 后台在线编辑热生效 |
 | 可靠分发 | seq + backlog 落 DO SQLite，断线补发，陈旧回放不执行 |
-| 安全兜底 | 新信号源默认 test（Mock 执行），人工确认后切 live |
+| 源级开关 | 新源默认 live 真实执行（`default_source_status: test` 可改保守模式），看板一键切换 |
 | MT5 校验 | SL/TP 方向校验、stopsLevel 距离、动态成交模式 |
 | SL/TP 监控 | 轮询平仓历史，自动推送止损/止盈报告 |
 | 风控 | 开仓门控、冲突策略、每日上限、保本损、学习层熔断 |

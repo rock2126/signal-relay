@@ -227,6 +227,8 @@ class WorkerConfig(BaseModel):
     api_key: str = ""               # 服务商颁发，每客户唯一
     worker_id: str = ""             # 可选，用于 Gateway 管理后台显示
     broadcast_secret: str = ""      # 与 Gateway 相同的签名密钥
+    # 新信号源自动发现后的默认状态：live=真实执行（默认）/ test=Mock 模拟
+    default_source_status: Literal["test", "live"] = "live"
 
 
 class WorkerSourceConfig(BaseModel):

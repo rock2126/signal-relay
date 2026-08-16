@@ -16,7 +16,7 @@ Telegram setWebhook ─┐
     ▼      ▼      ▼
  Worker  Worker  Worker    ← 本仓库（mode: worker，唯一模式）
     │
-    ├─ source_rules 按信号源控制 disabled / test / live（新源默认 test）
+    ├─ source_rules 按信号源控制 disabled / test / live（新源默认 live，可配 default_source_status: test 保守模式）
     ├─ 风控管线：门控(gate) / 频率限制(guard) / 保本损(breakeven) / 学习熔断(learning)
     ├─ SL/TP 监控、pending 同步、Session 管理
     └─ MT5 执行（三通道，见下）
@@ -59,7 +59,7 @@ python main.py --config configs/config.worker.yaml
 | 多消息源 | Gateway | Telegram Webhook、飞书事件订阅（支持 text 与 post 富文本），群/人白名单 |
 | LLM 解析 | Gateway | Workers AI（默认 `@cf/meta/llama-3.1-8b-instruct-fast`，1-2s）+ 正则规则降级，规则/Prompt 可在管理后台在线编辑热生效 |
 | 可靠分发 | Gateway | 信号 seq + backlog 落 Durable Object SQLite，Worker 断线重连按 last_seq 补发；陈旧回放（>90s）只推进游标不执行 |
-| 安全兜底 | Worker | 新信号源自动注册为 test 模式（Mock 执行），人工切 live 才真实下单 |
+| 源级开关 | Worker | 新信号源自动注册（默认 live 真实执行；`worker.default_source_status: test` 可改保守模式），看板每源一键切换 |
 | 风控 | Worker | 开仓门控、持仓冲突策略、每日单数上限、SL/TP 方向校验、保本损、缺损单告警 |
 | 学习层 | Worker | 交易结果反馈学习 + 种子保护 + 按模式熔断（[详解](docs/learning-circuit.md)） |
 | SL/TP 监控 | Worker | 轮询平仓历史，止损/止盈触发自动推送飞书通知 |
