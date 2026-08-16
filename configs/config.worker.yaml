@@ -13,11 +13,15 @@ executor:
   default_exchange: mt5
   mt5:
     enabled: true
-    symbol: XAUUSD
+    symbol: BTCUSD  # 周末 E2E 用 crypto，工作日换回 XAUUSD
     default_amount: 0.01
     magic: 234000
-    ea_bridge: true
+    ea_bridge: false
     ea_bridge_dir: ''
+    manager_api: true
+    manager_api_url: ${MANAGER_API_URL:}
+    manager_api_token: ${MANAGER_API_TOKEN:}
+    login: ${MT5_LOGIN:0}
 trading:
   strict_time_window: false
   initial_balance: ${INITIAL_BALANCE:0}
