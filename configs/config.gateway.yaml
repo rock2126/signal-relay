@@ -25,7 +25,7 @@ parser:
   min_confidence: 0.7
   llm:
     provider: ${LLM_PROVIDER:custom}
-    model: ${LLM_MODEL:qwen-plus}
+    model: ${LLM_MODEL:deepseek/deepseek-v4-flash-0731}
     api_key: ${LLM_API_KEY}
     base_url: ${LLM_BASE_URL:}
 

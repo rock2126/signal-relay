@@ -1,5 +1,8 @@
 # signal-relay Gateway on Cloudflare Workers
 
+> 生产地址：**https://gw.relaysignal.dev**（自定义域，绑定在 wrangler.jsonc
+> routes；workers.dev 子域同时可用）。下文 `<worker域名>` 均指它。
+
 VM 版 Gateway 的 Cloudflare Python Workers 实现：Webhook 收喊单 →
 LLM/规则解析 → Durable Object 持久化广播。**对 Worker 的 SSE 协议与
 VM 版逐帧兼容**——客户机器上现有的 `gateway_client.py` 把 `gateway_url`

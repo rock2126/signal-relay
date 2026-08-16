@@ -1,0 +1,87 @@
+message_sources:
+  telegram:
+    enabled: true
+    bot_token: ${TELEGRAM_BOT_TOKEN}
+    chat_id: ${TELEGRAM_CHAT_ID}
+    user_ids: ${TELEGRAM_USER_IDS}
+    test_chat_id: ${TELEGRAM_TEST_CHAT_ID:0}
+    lark_mirror_webhook: ${TG_MIRROR_WEBHOOK_URL:}
+  lark:
+    enabled: ${LARK_ENABLED:false}
+    app_id: ${LARK_APP_ID:}
+    app_secret: ${LARK_APP_SECRET:}
+    chat_id: ${LARK_CHAT_ID:}
+    user_ids: ${LARK_USER_IDS:[]}
+    mode: ${LARK_MODE:websocket}
+    real_trading: ${LARK_REAL_TRADING:false}
+parser:
+  strategy: ${PARSER_STRATEGY:llm}
+  llm:
+    provider: ${LLM_PROVIDER:custom}
+    model: ${LLM_MODEL:deepseek/deepseek-v4-flash-0731}
+    api_key: ${LLM_API_KEY}
+    base_url: ${LLM_BASE_URL:}
+  rule:
+    open_long_rules:
+    - 做多.*?(\d+\.?\d*)
+    open_short_rules: []
+    close_rules: []
+    close_all_rules: []
+  min_confidence: 0.7
+executor:
+  default_exchange: mt5
+  bifu:
+    enabled: false
+    base_url: ${BIFU_BASE_URL:https://bifu.dev}
+    default_symbol: XAU-USDT
+    leverage: 1
+    default_amount: 0.02
+  mt5:
+    enabled: true
+    login: ${MT5_LOGIN:0}
+    password: ${MT5_PASSWORD:}
+    server: ${MT5_SERVER:}
+    symbol: XAUUSD
+    default_amount: 0.02
+    gui_mode: false
+    real_trading_for_test: ${MT5_REAL_TRADING_FOR_TEST:false}
+  headless: false
+  user_data_dir: ./browser_state
+  timeout: 30000
+trading:
+  strict_time_window: false
+  trading_hours:
+  - 12
+  - 16
+  - 20
+  window_duration: 1
+  max_amount_per_trade: 10000
+  initial_balance: ${INITIAL_BALANCE:0}
+  conflict_policy: ${CONFLICT_POLICY:allow_hedge}
+  pending_ttl_seconds: ${PENDING_TTL_SECONDS:3600}
+  require_sl_tp_on_open: ${REQUIRE_SL_TP_ON_OPEN:false}
+agent:
+  experimental_pipeline: ${AGENT_EXPERIMENTAL_PIPELINE:false}
+learning:
+  enabled: ${LEARNING_ENABLED:false}
+  memory_file: ~/.relay/trade_memory.jsonl
+  max_records: 500
+  max_consecutive_failures: ${LEARNING_MAX_CONSECUTIVE_FAILURES:2}
+context:
+  strategy: ${CONTEXT_STRATEGY:fifo}
+  max_entries: 20
+skills:
+  enabled: ${SKILLS_ENABLED:true}
+  skills_dir: ./src/agent/skills
+server:
+  host: 0.0.0.0
+  port: 8080
+logging:
+  level: INFO
+  file: ./logs/relay.log
+notification:
+  enabled: true
+  lark_webhook_url: ${LARK_WEBHOOK_URL:}
+  lark_app_id: ${LARK_NOTIFY_APP_ID:}
+  lark_app_secret: ${LARK_NOTIFY_APP_SECRET:}
+  lark_chat_id: ${LARK_NOTIFY_CHAT_ID:}
