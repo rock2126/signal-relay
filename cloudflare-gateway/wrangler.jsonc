@@ -54,6 +54,6 @@
     // 消息来源白名单（逗号分隔多个；留空 = 不过滤，任何群/人的消息都处理）
     "TELEGRAM_CHAT_IDS": "-1003814355506,-5573860618",  // TG 主群（Orion 学院）+ forex signal 测试群
     "TELEGRAM_USER_IDS": "",                            // 只听指定喊单人的 TG 用户 ID，留空不限
-    "LARK_CHAT_IDS": "oc_a0b38ddb6a1216fa45994816fea66c8e"  // 飞书交易信号群
+    "LARK_CHAT_IDS": "oc_fc1aa8657da0c8f35529c3237a5dc7e1,oc_a0b38ddb6a1216fa45994816fea66c8e"  // 新信号群 + 原信号群
   }
 }
