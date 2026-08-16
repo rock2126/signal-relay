@@ -11,7 +11,7 @@ Telegram setWebhook ─┐
                           ├─ Workers AI 解析（LLM 意图 + 正则提参）
                           ├─ Durable Object：seq/backlog 持久化、源管理、规则、Prompt
                           └─ React 管理后台（同域根路径）
-           │ wss://（WS 直推，兼容 SSE）+ last_seq 断线补发
+           │ wss://（WS 直推）+ last_seq 断线补发
     ┌──────┼──────┐
     ▼      ▼      ▼
  Worker  Worker  Worker    ← 本仓库（mode: worker，唯一模式）

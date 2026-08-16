@@ -15,7 +15,7 @@
 ## 架构
 
 ```
-CF Gateway ──WS/SSE──▶ Worker (任意环境)
+CF Gateway ───WS────▶ Worker (任意环境)
                     │ ManagerAPIExecutor (HTTP/REST)
                     ▼
               mt5-manager-api (K8s, Wine 容器)

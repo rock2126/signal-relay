@@ -963,7 +963,7 @@ class RelayAgent:
                     target_chat_id=None,
                     current_equity=self.settings.trading.initial_balance,
                 )
-                return  # skip filled-session registration + SSE push
+                return  # skip filled-session registration + event history push
 
             # ── Filled order ────────────────────────────────────────
             logger.info(f"{trace_prefix}✅ 成交: {signal.signal_type.value} {symbol} {amount}手"
@@ -1000,7 +1000,7 @@ class RelayAgent:
                 current_equity=current_equity,
             )
 
-            # Push trade result to local dashboard via SSE
+            # 记录成交事件（内存历史 + JSONL 落盘）
             if hasattr(self.executor, '_sse_push'):
                 from ..notify.lark_notify import LarkNotifier
                 body = LarkNotifier.format_trade_message(
@@ -1236,7 +1236,7 @@ class RelayAgent:
                     st_str, signal_dict.get("raw_message", ""), time.time(),
                 )
 
-            # Computed once, shared by SSE and Lark notifier below
+            # Computed once, shared by event history and Lark notifier below
             from ..notify.lark_notify import LarkNotifier
             _default_amount = getattr(executor, 'default_amount', 0.02) if executor else 0.02
             _closed_pos = result.closed_positions if signal.is_close_signal else None
@@ -1249,7 +1249,7 @@ class RelayAgent:
                 except Exception:
                     logger.warning(f"{trace_prefix}Failed to get account equity, using fallback")
 
-            # SSE push: signal + trade with body (for dashboard display)
+            # 记录信号 + 成交事件（内存历史 + JSONL 落盘）
             if hasattr(self.executor, '_sse_push'):
                 _source = source_type_str
                 _sname = signal_dict.get("source_name", "")

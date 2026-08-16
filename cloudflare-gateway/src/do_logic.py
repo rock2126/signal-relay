@@ -4,10 +4,10 @@
 - 信号日志 / worker 注册表 / 连接元数据全部落 SQLite（DO storage），
   DO 被驱逐重启后 seq 与 backlog 不丢 —— 这修掉了 VM 版"进程重启
   丢 backlog"的弱点。
-- 推送模型从 in-memory queue 改为 pull：SSE 桥接层短轮询 /pull，
-  WebSocket 路径（实验性）仍由 DO 直推。
+- 推送模型：WebSocket 由 DO 直推（唯一传输），断线重连时按
+  last_seq replay 补发。
 - supersede/disable 语义保留：同 api_key 新连接注册会使旧 conn_token
-  失效，旧连接下次 pull 收到 disconnect。
+  失效，DO 层向旧 WS 连接发 disconnect 并关闭。
 """
 
 import json
@@ -157,7 +157,7 @@ class BroadcasterCore:
             })
         return result
 
-    # ── 连接生命周期（pull 模型） ────────────────────────────────────
+    # ── 连接生命周期（WS） ──────────────────────────────────────────
 
     def register(self, api_key: str, worker_id: str, last_seq: int) -> Optional[dict]:
         """Returns {worker_id, conn_token, replay} 或 None（worker_id 不匹配）。
@@ -176,22 +176,6 @@ class BroadcasterCore:
         )
         replay = self._entries_after(last_seq)
         return {"worker_id": canonical, "conn_token": token, "replay": replay}
-
-    def pull(self, api_key: str, conn_token: str, after_seq: int) -> dict:
-        """Returns {entries, disconnect}。disconnect 非空时连接应结束。"""
-        rows = self._db.exec("SELECT conn_token FROM conns WHERE api_key = ?", api_key)
-        if not rows:
-            return {"entries": [], "disconnect": "disabled"}
-        if rows[0]["conn_token"] != conn_token:
-            return {"entries": [], "disconnect": "superseded"}
-        entries = self._entries_after(after_seq)
-        now = time.time()
-        new_last_seq = entries[-1]["seq"] if entries else after_seq
-        self._db.exec(
-            "UPDATE conns SET last_seen = ?, last_seq = ? WHERE api_key = ?",
-            now, new_last_seq, api_key,
-        )
-        return {"entries": entries, "disconnect": None}
 
     def unregister(self, api_key: str, conn_token: str) -> None:
         """WS 关闭时注销；token 比对防止误删已 supersede 的新连接。"""

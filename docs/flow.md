@@ -23,7 +23,7 @@ RelayAgent(settings)
     │       其他         → MT5Executor（Windows 原生 API）
     ├── GateEngine / SessionOps / AgentMonitor / 学习层 / 通知器
     └── GatewayClient          # 连接 CF Gateway
-            gateway_url（wss:// 走 WebSocket，https:// 走 SSE）
+            gateway_url（wss://，仅 WebSocket 传输）
             last_seq 从 configs/.worker_gateway_state_<id>.json 恢复
     │
     ▼

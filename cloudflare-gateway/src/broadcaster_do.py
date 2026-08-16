@@ -4,11 +4,11 @@
 1. 用 DO 内置 SQLite (ctx.storage.sql) 实现 SqlStore 接口
 2. 在 DO 内完成 消息 → LLM/规则解析 → append_signal（滚动历史与 seq
    都在这里，单点串行天然一致）
-3. HTTP JSON 路由（SSE 桥接层与管理 API 调用）
+3. HTTP JSON 路由（管理 API 调用）
 4. WebSocket 直推端点（hibernation API）：/worker/stream 带 Upgrade 头
    时升级为 WS，信号 append 后毫秒级 ws.send，DO 空闲时可休眠省时长费
 
-WS 帧协议 = SSE data 帧的同一 JSON：
+WS 帧协议（每条文本消息一个 JSON）：
   连接确认 {"event": "connected", "worker_id": ...}
   信号     {"seq", "ts", "signal": {...}}
   踢线     {"event": "disconnect", "data": {"reason": ...}} 后跟 close
@@ -183,25 +183,6 @@ class GatewayBroadcasterDO(DurableObject):
         if method == "POST" and path == "/ingest":
             body = json.loads(await request.text())
             return _json_response(await self._ingest(body))
-
-        if method == "POST" and path == "/register":
-            body = json.loads(await request.text())
-            api_key = body.get("api_key", "")
-            if not self._core.verify_api_key(api_key):
-                return _json_response({"error": "invalid api_key"}, status=401)
-            reg = self._core.register(api_key, body.get("worker_id", ""), int(body.get("last_seq", 0)))
-            if reg is None:
-                return _json_response({"error": "worker_id mismatch"}, status=403)
-            # SSE 注册也会 supersede 同 api_key 的旧 WS 连接
-            self._close_ws_connections(api_key, "superseded", except_token=reg["conn_token"])
-            return _json_response(reg)
-
-        if method == "GET" and path == "/pull":
-            return _json_response(self._core.pull(
-                params.get("api_key", ""),
-                params.get("token", ""),
-                int(params.get("after", 0)),
-            ))
 
         if method == "GET" and path == "/telemetry":
             t = self._core.get_telemetry(params.get("worker_id", ""))
@@ -512,6 +493,6 @@ class GatewayBroadcasterDO(DurableObject):
         symbol = getattr(self.env, "SYMBOL", "XAUUSD") or "XAUUSD"
         signal_dict = build_signal_dict(signal, msg, symbol)
         seq = self._core.append_signal(signal_dict)
-        # WS 在线连接毫秒级直推；SSE 桥接连接靠 /pull 轮询取走
+        # WS 在线连接毫秒级直推；离线 worker 重连时按 last_seq replay 补发
         self._push_ws({"seq": seq, "ts": signal_dict["ts"], "signal": signal_dict})
         return {"status": "ok", "seq": seq, "signal": signal_dict}

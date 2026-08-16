@@ -15,7 +15,7 @@
 │         GatewayBroadcasterDO（Durable Object，单实例）           │
 │         ├─ Workers AI 解析（LLM 意图 + 正则提参，vendor 同源码）  │
 │         ├─ SQLite：seq/信号 backlog/源管理/规则/Prompt/注册表    │
-│         └─ WebSocket 直推（hibernation）+ SSE 兼容               │
+│         └─ WebSocket 直推（hibernation，唯一传输）               │
 │                                                                 │
 │         React 管理后台（Workers assets，同域根路径）              │
 └──────────────────────────┬──────────────────────────────────────┘
@@ -24,7 +24,7 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │                  Relay Worker（本仓库，mode: worker）             │
 │                                                                 │
-│  GatewayClient（WS/SSE 双传输、断线重连、trace_id 去重、          │
+│  GatewayClient（WS 传输、断线重连、trace_id 去重、               │
 │                 陈旧回放跳过、last_seq 持久化）                   │
 │                           ▼                                     │
 │  _execute_from_gateway_signal：Worker 侧完整安全管线             │
@@ -92,7 +92,7 @@ signal-relay/
 │   │   ├── pipeline.py             # 实验性管线（Hook 仅此模式生效）
 │   │   └── state.py                # AgentState（生命周期/统计/去重）
 │   ├── worker/
-│   │   └── gateway_client.py       # Gateway 客户端（WS/SSE、补发、去重）
+│   │   └── gateway_client.py       # Gateway 客户端（WS、补发、去重）
 │   ├── analyzer/                   # 解析层（CF Gateway vendor 的同一份源码）
 │   ├── collector/                  # 消息源类型定义（analyzer 依赖）
 │   ├── executor/

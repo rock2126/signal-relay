@@ -157,6 +157,10 @@ INFO - Uvicorn running on http://0.0.0.0:8080
 
 ## 5. 使用 Web 管理面板
 
+> ⚠️ 本节已过时：Worker 本地 Web UI（`/admin/dashboard` 等页面）已移除。
+> 状态与控制统一走 Cloudflare 管理后台（`gw.relaysignal.dev`，Worker 经
+> WS 遥测帧每 30s 上报）；本地仅保留 `/admin/api/*` JSON 接口。
+
 浏览器打开 `http://localhost:8080/admin/dashboard`
 
 本机（127.0.0.1）访问免登录。远程访问需要密码（首次启动生成，见 `configs/admin_initial_password.txt`），或在本机看板生成一次性 Magic Link。
@@ -172,7 +176,7 @@ INFO - Uvicorn running on http://0.0.0.0:8080
 | 今日成交 | 时间、类型、品种、结果 |
 | 实时信号日志 | Telegram/飞书喊单 → 解析信号 → 下单结果 |
 
-数据通过 SSE 实时推送，无需手动刷新。
+数据由 CF 管理后台轮询遥测快照展示（5–10s 刷新）。
 
 ### 5.2 配置（`/admin/config`）
 

@@ -43,9 +43,9 @@ def test_registry_overrides_secret(core):
     assert not core.verify_api_key("key_A")
 
 
-# ── 注册 / replay / pull ────────────────────────────────────────────
+# ── 注册 / replay ───────────────────────────────────────────────────
 
-def test_register_replay_and_pull(core):
+def test_register_replay(core):
     for i in range(1, 4):
         core.append_signal(_sig(i))
     reg = core.register("s3cret", "w1", last_seq=1)
@@ -53,24 +53,20 @@ def test_register_replay_and_pull(core):
     assert [e["seq"] for e in reg["replay"]] == [2, 3]
 
     core.append_signal(_sig(4))
-    result = core.pull("s3cret", reg["conn_token"], after_seq=3)
-    assert result["disconnect"] is None
-    assert [e["seq"] for e in result["entries"]] == [4]
-    assert result["entries"][0]["signal"]["trace_id"] == "tid_4"
+    reg2 = core.register("s3cret", "w1", last_seq=3)
+    assert [e["seq"] for e in reg2["replay"]] == [4]
+    assert reg2["replay"][0]["signal"]["trace_id"] == "tid_4"
 
 
 def test_supersede_old_connection(core):
     reg1 = core.register("s3cret", "w1", 0)
     reg2 = core.register("s3cret", "w1", 0)
-    assert core.pull("s3cret", reg1["conn_token"], 0)["disconnect"] == "superseded"
-    assert core.pull("s3cret", reg2["conn_token"], 0)["disconnect"] is None
-
-
-def test_disable_kicks_connection(core):
-    core.add_worker("w1", "key_1")
-    reg = core.register("key_1", "w1", 0)
-    core.toggle_worker("w1")
-    assert core.pull("key_1", reg["conn_token"], 0)["disconnect"] == "disabled"
+    assert reg1["conn_token"] != reg2["conn_token"]
+    # 旧 token 注销是 no-op（防误删已 supersede 的新连接），新 token 才能注销
+    core.unregister("s3cret", reg1["conn_token"])
+    assert core.online_workers()
+    core.unregister("s3cret", reg2["conn_token"])
+    assert not core.online_workers()
 
 
 def test_worker_id_mismatch_rejected(core):
@@ -120,9 +116,9 @@ def test_worker_crud_and_masking(core):
     assert core.masked_workers() == []
 
 
-def test_online_workers_after_pull(core):
+def test_online_workers_after_touch(core):
     reg = core.register("s3cret", "w1", 0)
-    core.pull("s3cret", reg["conn_token"], 0)
+    core.touch("s3cret", reg["conn_token"], 5)
     online = core.online_workers()
     assert len(online) == 1
     assert online[0]["worker_id"] == "w1"

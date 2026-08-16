@@ -13,28 +13,30 @@ def state_file(tmp_path):
     return tmp_path / "worker_state.json"
 
 
+def test_rejects_non_ws_url(state_file):
+    with pytest.raises(ValueError):
+        GatewayClient(gateway_url="https://gw", api_key="k", state_path=str(state_file))
+
+
 @pytest.mark.asyncio
 async def test_skips_stale_signal_but_advances_last_seq(state_file):
     client = GatewayClient(
-        gateway_url="http://gw",
+        gateway_url="wss://gw",
         api_key="k",
         on_signal=AsyncMock(),
         state_path=str(state_file),
     )
     old_ts = int(time.time()) - STALE_EXECUTION_SECS - 10
-    line = (
-        "data: "
-        + json.dumps({
-            "seq": 42,
-            "ts": time.time(),
-            "signal": {
-                "trace_id": "tid_old",
-                "signal_type": "open_long",
-                "ts": old_ts,
-            },
-        })
-    )
-    await client._handle_sse_line(line)
+    entry = {
+        "seq": 42,
+        "ts": time.time(),
+        "signal": {
+            "trace_id": "tid_old",
+            "signal_type": "open_long",
+            "ts": old_ts,
+        },
+    }
+    await client._process_entry(entry)
 
     client._on_signal.assert_not_called()
     assert client._last_seq == 42
@@ -45,24 +47,21 @@ async def test_skips_stale_signal_but_advances_last_seq(state_file):
 @pytest.mark.asyncio
 async def test_executes_fresh_signal(state_file):
     client = GatewayClient(
-        gateway_url="http://gw",
+        gateway_url="wss://gw",
         api_key="k",
         on_signal=AsyncMock(),
         state_path=str(state_file),
     )
     fresh_ts = int(time.time())
-    line = (
-        "data: "
-        + json.dumps({
-            "seq": 7,
-            "signal": {
-                "trace_id": "tid_new",
-                "signal_type": "open_long",
-                "ts": fresh_ts,
-            },
-        })
-    )
-    await client._handle_sse_line(line)
+    entry = {
+        "seq": 7,
+        "signal": {
+            "trace_id": "tid_new",
+            "signal_type": "open_long",
+            "ts": fresh_ts,
+        },
+    }
+    await client._process_entry(entry)
 
     client._on_signal.assert_called_once()
     assert client._last_seq == 7
@@ -71,7 +70,7 @@ async def test_executes_fresh_signal(state_file):
 def test_load_last_seq_from_disk(state_file):
     state_file.write_text(json.dumps({"last_seq": 99, "updated_at": 1}))
     client = GatewayClient(
-        gateway_url="http://gw",
+        gateway_url="wss://gw",
         api_key="k",
         state_path=str(state_file),
     )

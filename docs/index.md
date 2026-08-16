@@ -26,7 +26,7 @@ Telegram Webhook ─┐
 飞书事件订阅 ─────┼─▶ Cloudflare Gateway（gw.relaysignal.dev）
                   │     Workers AI 解析 + DO 持久化广播 + React 管理后台
                   │
-                  │ wss://（毫秒级直推，SSE 兼容，last_seq 补发）
+                  │ wss://（毫秒级直推，last_seq 补发）
            ┌──────┼──────┐
            ▼      ▼      ▼
         Worker  Worker  Worker      ← 本仓库（mode: worker）

@@ -63,7 +63,7 @@ async def test_ws_transport_receives_signals(tmp_path):
             state_path=str(tmp_path / "seq.json"),
         )
         client._running = True
-        await client._connect_and_receive_ws()
+        await client._connect_and_receive()
 
     assert [s["trace_id"] for s in received] == ["tid_a", "tid_b"]
     assert client._last_seq == 2
@@ -95,7 +95,7 @@ async def test_ws_transport_skips_stale_and_dedup(tmp_path):
             state_path=str(tmp_path / "seq.json"),
         )
         client._running = True
-        await client._connect_and_receive_ws()
+        await client._connect_and_receive()
 
     assert [s["trace_id"] for s in received] == ["tid_new"]
     assert client._last_seq == 3
@@ -119,7 +119,7 @@ async def test_ws_resume_with_last_seq(tmp_path):
         )
         assert client._last_seq == 2
         client._running = True
-        await client._connect_and_receive_ws()
+        await client._connect_and_receive()
 
     assert [s["trace_id"] for s in received] == ["tid_c"]
     assert server.received_params["last_seq"] == "2"
@@ -185,7 +185,7 @@ async def test_ws_telemetry_and_control(tmp_path):
     )
     client._running = True
     try:
-        await asyncio.wait_for(client._connect_and_receive_ws(), timeout=10)
+        await asyncio.wait_for(client._connect_and_receive(), timeout=10)
     finally:
         server.close()
         await server.wait_closed()

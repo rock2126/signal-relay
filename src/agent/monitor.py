@@ -85,7 +85,7 @@ class AgentMonitor:
         logger.info(f"SL/TP: processing deal {ticket} (reason={reason})")
         await self._notifier.send_close_event_notification(deal)
 
-        # Push close event to Dashboard SSE
+        # 记录平仓事件（内存历史 + JSONL 落盘）
         if hasattr(self._executor, '_sse_push'):
             direction_map = {"long": "多(买)", "short": "空(卖)"}
             direction_zh = direction_map.get(deal.get("direction", ""), "未知")

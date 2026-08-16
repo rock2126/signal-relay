@@ -1,11 +1,10 @@
-"""Worker 侧：主动连接 Gateway SSE，接收信号后触发本地执行"""
+"""Worker 侧：主动连接 Gateway WebSocket，接收信号后触发本地执行"""
 import asyncio
 import json
 import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Optional, Callable, Awaitable
-import httpx
 from loguru import logger
 
 # 超过此时间的回放信号只推进 last_seq，不触发下单（防止 Worker 重启重放历史）
@@ -14,9 +13,10 @@ STALE_EXECUTION_SECS = 90
 
 class GatewayClient:
     """
-    维持到 Gateway 的持久 SSE 连接。
+    维持到 Gateway 的持久 WebSocket 连接（gateway_url 须为 ws:// 或 wss://）。
     收到 signal 事件后调用 on_signal(signal_dict) 异步回调。
     自动断线重连，携带 last_seq 供 Gateway replay 补发信号。
+    同一条 WS 承载遥测上行与控制下行。
     """
 
     def __init__(
@@ -32,6 +32,8 @@ class GatewayClient:
         telemetry_interval: float = 30.0,
     ):
         self._gateway_url = gateway_url.rstrip("/")
+        if self._gateway_url and not self._gateway_url.startswith(("ws://", "wss://")):
+            raise ValueError(f"gateway_url 必须是 ws:// 或 wss://，got: {gateway_url}")
         self._api_key = api_key
         self._worker_id = worker_id
         self._on_signal = on_signal
@@ -40,9 +42,9 @@ class GatewayClient:
         self._last_seq: int = self._load_last_seq()
         self._executed_trace_ids: OrderedDict[str, None] = OrderedDict()
         self._running = False
-        self._connected = False  # True only after SSE connected event received
+        self._connected = False  # True only after WS connection established
         self._task: Optional[asyncio.Task] = None
-        # 双向能力（仅 WS 传输）：遥测上行 + 控制下行
+        # 双向能力：遥测上行 + 控制下行
         self._telemetry_provider = telemetry_provider
         self._on_control = on_control
         self._telemetry_interval = telemetry_interval
@@ -100,37 +102,10 @@ class GatewayClient:
                 await asyncio.sleep(self._reconnect_interval)
 
     async def _connect_and_receive(self) -> None:
-        # 传输自动选择：ws:// / wss:// 走 WebSocket，其余走 SSE（默认）
-        if self._gateway_url.startswith(("ws://", "wss://")):
-            await self._connect_and_receive_ws()
-            return
-        url = f"{self._gateway_url}/worker/stream"
-        params = {
-            "api_key": self._api_key,
-            "last_seq": self._last_seq,
-            "worker_id": self._worker_id,
-        }
-        logger.info(
-            f"Connecting to Gateway: {url} "
-            f"(worker_id={self._worker_id}, last_seq={self._last_seq})"
-        )
-        self._sse_event = "message"
-        async with httpx.AsyncClient(timeout=None) as client:
-            async with client.stream("GET", url, params=params) as resp:
-                resp.raise_for_status()
-                self._connected = True
-                logger.info("Gateway SSE connected")
-                async for line in resp.aiter_lines():
-                    if not self._running:
-                        break
-                    await self._handle_sse_line(line)
-            self._connected = False
+        """WebSocket 传输：每条文本消息 = 一个 JSON entry。
 
-    async def _connect_and_receive_ws(self) -> None:
-        """WebSocket 传输：每条文本消息 = SSE data 帧的同一 JSON entry。
-
-        服务端事件帧 {"event": "connected"|"disconnect", ...} 与信号 entry
-        {"seq", "ts", "signal"} 共用一条消息流。
+        服务端事件帧 {"event": "connected"|"disconnect"|"control", ...} 与信号
+        entry {"seq", "ts", "signal"} 共用一条消息流。
         """
         from urllib.parse import urlencode
 
@@ -211,29 +186,8 @@ class GatewayClient:
         except Exception as e:
             logger.debug(f"control result send failed: {e}")
 
-    async def _handle_sse_line(self, line: str) -> None:
-        # Track the SSE `event:` field so event-typed frames (e.g. disconnect)
-        # aren't misread as signal data. The server ends the stream after a
-        # disconnect, so _run_loop reconnects naturally on stream close.
-        if line.startswith("event: "):
-            self._sse_event = line[7:].strip()
-            if self._sse_event == "disconnect":
-                logger.info("Gateway sent disconnect event; will reconnect on stream close")
-            return
-        if not line.startswith("data: "):
-            return
-        event_type = getattr(self, "_sse_event", "message")
-        if event_type == "disconnect":
-            self._sse_event = "message"
-            return
-        try:
-            entry = json.loads(line[6:])
-        except json.JSONDecodeError:
-            return
-        await self._process_entry(entry)
-
     async def _process_entry(self, entry: dict) -> None:
-        """处理一条信号 entry（SSE 与 WebSocket 传输共用）。"""
+        """处理一条信号 entry。"""
         seq = entry.get("seq", 0)
         if seq:
             self._last_seq = seq  # in-memory only; persisted after successful execution

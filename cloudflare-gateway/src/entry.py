@@ -3,29 +3,24 @@
 FastAPI（Python Workers 官方支持的 ASGI 路径）承载：
 - POST /webhook/telegram   Telegram Webhook（setWebhook 后 TG 主动推送）
 - POST /webhook/lark       飞书事件订阅 Webhook（验签 + 解密）
-- GET  /worker/stream      SSE 流 —— 与 relay VM 版协议逐帧兼容，
-                           现有 gateway_client.py 不改一行即可连接
+- GET  /worker/stream      Worker 信号流（仅 WebSocket，升级请求在
+                           Default.fetch 绕过 ASGI 直达 DO）
 - GET  /health
 - /admin/api/*             Worker 注册表管理（Bearer ADMIN_TOKEN）
 
-状态与解析都在 GatewayBroadcasterDO（单实例 "main"）；SSE 由本层
-短轮询 DO /pull 桥接（信号频率低，2s 轮询延迟可忽略）。
+状态与解析都在 GatewayBroadcasterDO（单实例 "main"）；worker 经
+WebSocket 直连 DO（升级请求在 Default.fetch 绕过 ASGI 原样转发）。
 """
 
-import asyncio
 import json
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 
 import lark_webhook
 import tg_webhook
-from pipeline import SSE_KEEPALIVE, sse_connected, sse_disconnect, sse_signal
 
 app = FastAPI()
-
-PULL_INTERVAL_SECS = 2.0
-KEEPALIVE_EVERY_PULLS = 7  # ~14s 一次 keepalive，对齐 VM 版 15s
 
 
 def _env(request: Request):
@@ -128,56 +123,8 @@ async def lark_webhook_route(request: Request):
     return {"status": result.get("status", "ok")}
 
 
-# ── Worker SSE 流（协议与 relay gateway/routes.py 完全一致） ─────────
-
-@app.get("/worker/stream")
-async def worker_stream(
-    request: Request,
-    api_key: str = Query(""),
-    last_seq: int = Query(0),
-    worker_id: str = Query(""),
-):
-    env = _env(request)
-    reg = await _do_call(env, "POST", "/register", {
-        "api_key": api_key, "worker_id": worker_id, "last_seq": last_seq,
-    })
-    if "error" in reg:
-        status = 401 if reg["error"] == "invalid api_key" else 403
-        raise HTTPException(status_code=status, detail=reg["error"])
-
-    conn_token = reg["conn_token"]
-    canonical_id = reg["worker_id"]
-
-    async def generator():
-        yield sse_connected(canonical_id)
-        cursor = last_seq
-        for entry in reg.get("replay", []):
-            cursor = entry["seq"]
-            yield sse_signal(entry)
-        pulls_since_data = 0
-        while True:
-            await asyncio.sleep(PULL_INTERVAL_SECS)
-            result = await _do_call(
-                env, "GET",
-                f"/pull?api_key={api_key}&token={conn_token}&after={cursor}",
-            )
-            if result.get("disconnect"):
-                yield sse_disconnect({"reason": result["disconnect"]})
-                return
-            entries = result.get("entries", [])
-            if entries:
-                pulls_since_data = 0
-                for entry in entries:
-                    cursor = entry["seq"]
-                    yield sse_signal(entry)
-            else:
-                pulls_since_data += 1
-                if pulls_since_data >= KEEPALIVE_EVERY_PULLS:
-                    pulls_since_data = 0
-                    yield SSE_KEEPALIVE
-
-    return StreamingResponse(generator(), media_type="text/event-stream")
-
+# ── Worker 信号流：仅 WebSocket（/worker/stream 升级请求由 Default.fetch
+#    绕过 ASGI 直达 DO，见文件底部）────────────────────────────────────
 
 @app.get("/worker/status")
 async def worker_status(request: Request, api_key: str = Query("")):

@@ -212,7 +212,7 @@ async def test_chat(request: Request):
                              f"{' @' + str(signal.entry_price) if signal.entry_price else ''}"
                              f" — {exec_result.error or ''}")
 
-            # Push trade result to dashboard SSE
+            # 记录成交事件（内存历史 + JSONL 落盘）
             if hasattr(agent.executor, '_sse_push'):
                 from src.notify.lark_notify import LarkNotifier
                 trace_id = f"web_{int(time.time())}"

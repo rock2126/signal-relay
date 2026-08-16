@@ -15,8 +15,7 @@ Lark 事件订阅 ───────┘        │ /ingest
                   GatewayBroadcasterDO（单实例 "main"）
                   ├─ Workers AI 解析（LLM 意图 + 正则提参，vendor 同源码）
                   ├─ SQLite: seq/backlog/源管理/规则/Prompt/Worker 注册表
-                  ├─ WebSocket 直推（hibernation）◀── worker（wss://，默认）
-                  └─ /pull ◀── SSE 桥接（2s 轮询，兼容 https:// 旧客户端）
+                  └─ WebSocket 直推（hibernation）◀── worker（wss://，唯一传输）
 
                   React 管理后台（admin-ui/，Workers assets 同域托管）
 ```
@@ -31,10 +30,10 @@ Lark 事件订阅 ───────┘        │ /ingest
 
 | 位置 | 说明 |
 |------|------|
-| `src/entry.py` | 入口 Worker：webhook / WS 转发 / SSE 桥接 / 管理 API |
+| `src/entry.py` | 入口 Worker：webhook / WS 转发 / 管理 API |
 | `src/broadcaster_do.py` | DO 运行时：WS hibernation、解析装配、Workers AI 适配 |
 | `src/do_logic.py` | 状态逻辑（纯 Python，tests/ 全覆盖）：seq/注册表/源/规则/KV |
-| `src/pipeline.py` | signal_dict schema（与 relay 广播逐字段一致）+ SSE 帧 |
+| `src/pipeline.py` | signal_dict schema（与 relay 广播逐字段一致） |
 | `src/tg_webhook.py` `src/lark_webhook.py` | 消息提取 / 验签 / 解密 |
 | `src/vendor/` | 从 `../src` 同步的解析层（**勿手改**，跑 `./sync_vendor.sh`） |
 | `admin-ui/` | React + TypeScript 管理后台（Vite，构建产物由 assets 托管） |
@@ -73,8 +72,8 @@ LLM 默认走 **Workers AI binding**（`LLM_PROVIDER=workers-ai`，模型
 
 ### Worker（客户端）接入
 
-`config.worker.yaml`：`worker.gateway_url: "wss://<worker域名>"`（WS 直推）
-或 `https://`（SSE 兼容）+ `api_key`（注册表发放；注册表为空时用 BROADCAST_SECRET）。
+`config.worker.yaml`：`worker.gateway_url: "wss://<worker域名>"`（WS 直推，唯一传输），
+配 `api_key`（注册表发放；注册表为空时用 BROADCAST_SECRET）。
 
 ## 管理后台（React SPA @ 根路径）
 
@@ -104,5 +103,5 @@ Worker 注册表 CRUD / 配置只读视图。
   binding 均已在生产验证
 - PyPI 的 `cryptography` 在 Pyodide 下 import 即 WASM abort——解密走双后端
   （Workers=WebCrypto FFI，本地测试=cryptography），勿在 Workers 路径顶层导入
-- SSE 桥接连接会让 DO 保持活跃计费；WS（hibernation）为推荐传输
+- WS（hibernation）为唯一传输，DO 空闲时可休眠省时长费
 - 学习层（trade memory）为 Worker 端能力，Gateway 不涉及

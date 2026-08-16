@@ -6,7 +6,6 @@ signal_dict schema 与 relay `core.py` Gateway 模式的 broadcaster.broadcast()
 
 import time
 import uuid
-from typing import Optional
 
 from vendor.analyzer.base import TradingSignal
 
@@ -34,26 +33,6 @@ def build_signal_dict(signal: TradingSignal, msg: dict, symbol: str) -> dict:
         "source_type": msg.get("source_type", ""),
         "ts": int(time.time()),
     }
-
-
-# ── SSE 帧（与 relay gateway/routes.py 协议逐字节一致） ────────────────
-
-def sse_connected(worker_id: str) -> str:
-    import json
-    return f"event: connected\ndata: {json.dumps({'worker_id': worker_id})}\n\n"
-
-
-def sse_signal(entry: dict) -> str:
-    import json
-    return f"event: signal\ndata: {json.dumps(entry)}\n\n"
-
-
-def sse_disconnect(data: Optional[dict] = None) -> str:
-    import json
-    return f"event: disconnect\ndata: {json.dumps(data or {})}\n\n"
-
-
-SSE_KEEPALIVE = ": keepalive\n\n"
 
 
 # ── api_key 校验（与 GatewayBroadcaster.verify_api_key 语义一致） ──────
