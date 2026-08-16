@@ -237,10 +237,17 @@ async def admin_get_rules(request: Request, authorization: str = Header(default=
     return await _do_call(env, "GET", "/rules")
 
 
+def _bad_request_if_error(result: dict) -> dict:
+    """DO 校验失败（error 字段）时透传为 HTTP 400。"""
+    if isinstance(result, dict) and result.get("error"):
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
+
 @app.put("/admin/api/rules")
 async def admin_put_rules(request: Request, authorization: str = Header(default="")):
     env = _require_admin(request, authorization)
-    return await _do_call(env, "PUT", "/rules", await request.json())
+    return _bad_request_if_error(await _do_call(env, "PUT", "/rules", await request.json()))
 
 
 @app.post("/admin/api/rules/test")
@@ -264,7 +271,7 @@ async def admin_get_prompt(request: Request, authorization: str = Header(default
 @app.put("/admin/api/prompt")
 async def admin_put_prompt(request: Request, authorization: str = Header(default="")):
     env = _require_admin(request, authorization)
-    return await _do_call(env, "PUT", "/prompt", await request.json())
+    return _bad_request_if_error(await _do_call(env, "PUT", "/prompt", await request.json()))
 
 
 @app.get("/admin/api/config")
