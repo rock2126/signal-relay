@@ -1,5 +1,9 @@
 # 算法逻辑
 
+> 信号解析（第 1 节）运行在 Cloudflare Gateway（与本仓库 `src/analyzer/`
+> 同一份源码，vendor 同步）；MT5 执行与监控（第 2 节起）运行在 Worker。
+
+
 ## 1. 信号解析
 
 ### 1.1 解析策略

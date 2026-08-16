@@ -2,67 +2,58 @@
 
 ## 1. 系统架构
 
-### 1.1 四层可扩展架构
+### 1.1 Gateway（Cloudflare）/ Worker（本仓库）分工
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                          Relay System                               │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │                   消息源层 (Collector)                        │   │
-│  │  ┌────────────┐  ┌────────────┐                             │   │
-│  │  │ Telegram   │  │   Lark     │  ← from_config() 构建       │   │
-│  │  │ (线程轮询)  │  │ (长连接)   │                             │   │
-│  │  └────────────┘  └────────────┘                             │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             ↓                                       │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │                   解析器层 (Parser)                           │   │
-│  │  ┌────────────┐  ┌────────────┐                             │   │
-│  │  │ LLM        │  │ Rule       │  ← from_config() 构建       │   │
-│  │  │ (优先)     │──▶│ (降级)     │                             │   │
-│  │  │ + 历史上下文│  │ (正则)     │                             │   │
-│  │  └────────────┘  └────────────┘                             │   │
-│  └──────────────────────────┬──────────────────────────────────┘   │
-│                             ↓                                       │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │                   执行器层 (Executor)                         │   │
-│  │  ┌────────────┐  ┌────────────┐  ┌────────────┐            │   │
-│  │  │ MT5        │  │ Mock       │  │ Bifu       │            │   │
-│  │  │ (API)      │  │ (测试)     │  │ (Playwright)│            │   │
-│  │  └────────────┘  └────────────┘  └────────────┘            │   │
-│  │  ← from_settings() 构建                                      │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │                   通知层 (Notifier)                          │   │
-│  │  Lark Webhook / Lark App API                                │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │                   Hook 生命周期                               │   │
-│  │  BEFORE_PARSE → AFTER_PARSE → BEFORE_EXECUTE → AFTER_EXEC   │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │                   统一状态 (AppState)                         │   │
-│  │  生命周期 + 统计 + 去重 + 消息历史 + 任务管理                  │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│        Cloudflare Gateway（cloudflare-gateway/ 子项目）           │
+│                                                                 │
+│  Telegram Webhook ─┐                                            │
+│  飞书事件订阅 ──────┼─▶ 入口 Worker（FastAPI/Python Workers）     │
+│                    │      验签/解密/白名单过滤                    │
+│                    ▼                                            │
+│         GatewayBroadcasterDO（Durable Object，单实例）           │
+│         ├─ Workers AI 解析（LLM 意图 + 正则提参，vendor 同源码）  │
+│         ├─ SQLite：seq/信号 backlog/源管理/规则/Prompt/注册表    │
+│         └─ WebSocket 直推（hibernation）+ SSE 兼容               │
+│                                                                 │
+│         React 管理后台（Workers assets，同域根路径）              │
+└──────────────────────────┬──────────────────────────────────────┘
+                           │ wss://gw.relaysignal.dev（last_seq 补发）
+                           ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                  Relay Worker（本仓库，mode: worker）             │
+│                                                                 │
+│  GatewayClient（WS/SSE 双传输、断线重连、trace_id 去重、          │
+│                 陈旧回放跳过、last_seq 持久化）                   │
+│                           ▼                                     │
+│  _execute_from_gateway_signal：Worker 侧完整安全管线             │
+│    source_rules 门禁（新源默认 test）→ 金额校验 → 风控门控        │
+│    → 频率限制 → 执行 → Session 注册 → 通知                       │
+│                           ▼                                     │
+│  执行器（三通道）: ManagerAPIExecutor（HTTP，无终端）             │
+│                   MT5EAExecutor（EA 文件协议）                   │
+│                   MT5Executor（Windows 原生 API）                │
+│                                                                 │
+│  后台任务：SL/TP 监控、pending 同步、孤儿清理、健康重连           │
+│  Web 后台：dashboard / config / chat（本机免密 + Magic Link）    │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-### 1.2 数据流（传统模式）
+> VM 版 Gateway（收集器轮询 + 进程内广播）已退役移除；`src/collector/`
+> 仍保留（analyzer 依赖其 Message 类型，Worker 的 chat 测试用 parser）。
 
-```
-Telegram/Lark ──Message──▶ process_message ──▶ 去重 ──▶ 时间窗口
-      │                                              │
-      ▼                                              ▼
-   通知层 ◀──── 执行 ◀──── 选择执行器 ◀──── 解析器 ◀──── 解析
-               │
-               ▼
-           SL/TP 监控 (30s polling)
+### 1.2 信号数据流
+
+```text
+喊单消息 ──▶ CF Gateway（解析一次）──▶ broadcast(signal_dict)
+    seq 持久化 ──▶ WS 直推在线 Worker（毫秒级）
+                        │
+Worker: 去重(trace_id) → 陈旧检查(>90s 跳过) → source_rules 门禁
+    → 金额校验 → 风控门控(gate) → 频率限制 → executor.execute_signal
+    → Session 注册 → 通知（Lark webhook）
+                        │
+              SL/TP 监控（30s 轮询平仓历史）→ 触发通知
 ```
 
 ### 1.3 数据流（Pipeline 模式，实验性）
@@ -80,68 +71,40 @@ Message ──▶ Pipeline:
 
 ## 2. 目录结构
 
-```
+```text
 signal-relay/
-├── main.py                         # FastAPI 入口 (--config 按 mode 挂载路由)
+├── main.py                         # FastAPI 入口（worker 模式）
+├── cloudflare-gateway/             # Gateway 子项目（见其 README）
+│   ├── src/                        # 入口 Worker + Broadcaster DO + 解析 vendor
+│   └── admin-ui/                   # React + TypeScript 管理后台
 ├── configs/
-│   ├── config.gateway.yaml         # Gateway 模式配置
-│   └── config.worker.yaml          # Worker 模式配置 (source_rules)
+│   └── config.worker.yaml          # Worker 配置（+ configs/.env.worker 凭证）
 ├── src/
 │   ├── agent/
-│   │   ├── core.py                 # Agent 核心 (生命周期、装配、消息分发)
-│   │   ├── state.py                # 统一 AppState (生命周期 + 统计 + 去重 + 历史)
-│   │   ├── gate.py                 # 风控门控引擎 (开仓/取消/修改路由/对冲/挂单)
-│   │   ├── guard.py                # 交易验证器 + 频率限制器
-│   │   ├── monitor.py              # 后台监控 (SL/TP 事件、pending 同步、孤儿清理)
-│   │   ├── session.py              # TradeSession + SessionRegistry
-│   │   ├── session_ops.py          # Session 生命周期操作
-│   │   ├── notifications.py        # AgentNotifier (启动/交易/熔断/平仓等通知)
+│   │   ├── core.py                 # Agent 核心（装配、信号执行管线、生命周期）
+│   │   ├── gate.py                 # 风控门控引擎（开仓/取消/修改路由/对冲）
+│   │   ├── guard.py                # 交易验证 + 频率限制
+│   │   ├── monitor.py              # SL/TP 监控、pending 同步、孤儿清理
+│   │   ├── session.py / session_ops.py  # TradeSession 注册与生命周期
 │   │   ├── breakeven.py            # 保本损关键词检测
-│   │   ├── learning.py             # 学习记忆 + LearningCircuitBreaker
-│   │   ├── context_engine.py       # 上下文引擎
-│   │   ├── pipeline.py             # 可组合消息处理管线 (实验性)
-│   │   └── utils.py                # 共享工具 (时间窗口检查, BEIJING_TZ)
-│   ├── gateway/
-│   │   ├── broadcaster.py          # SSE 广播 + Worker 注册表
-│   │   └── routes.py               # /worker/stream
+│   │   ├── notifications.py        # 通知（启动/交易/熔断/平仓/挂单成交）
+│   │   ├── learning.py             # 学习记忆 + 熔断（种子保护）
+│   │   ├── pipeline.py             # 实验性管线（Hook 仅此模式生效）
+│   │   └── state.py                # AgentState（生命周期/统计/去重）
 │   ├── worker/
-│   │   └── gateway_client.py       # Gateway SSE 客户端 (last_seq 持久化 + 断线补发)
-│   ├── web/                        # 管理后台 (session 鉴权 + Magic Link)
-│   │   ├── auth.py                 # 密码/Session/本机免登/Magic Link
-│   │   ├── shared_routes.py        # 改密码等共享 API
-│   │   ├── gateway_routes.py / gateway_api.py
-│   │   └── worker_routes.py / worker_api.py
-│   ├── plugins/
-│   │   └── hooks.py                # Hook 生命周期系统
-│   ├── collector/                  # 消息源层
-│   │   ├── base.py                 # BaseCollector + from_config() + CollectorRegistry
-│   │   ├── telegram.py             # Telegram (线程轮询 + Queue)
-│   │   └── lark.py                 # Lark (WebSocket 长连接)
-│   ├── analyzer/                   # 解析器层
-│   │   ├── base.py                 # BaseSignalParser + from_config() + ParserRegistry
-│   │   ├── signal_parser.py        # LLMSignalParser
-│   │   ├── rule_parser.py          # RuleSignalParser
-│   │   └── llm_client.py           # LLMClient (OpenAI 协议兼容)
-│   ├── executor/                   # 执行器层
-│   │   ├── base.py                 # BaseExecutor + from_settings() + ExecutorRegistry
-│   │   ├── _base_mt5.py            # BaseMT5Executor (交易逻辑基类)
-│   │   ├── mt5.py                  # MT5Executor (Windows 原生 API)
-│   │   ├── mt5_ea.py               # MT5EAExecutor (EA Bridge 文件协议, 跨平台)
-│   │   ├── manager_api.py          # ManagerAPIExecutor (mt5-manager-api HTTP, 无终端)
-│   │   ├── silicon_mt5.py          # SiliconMT5Executor (Docker 桥, 已边缘化)
-│   │   ├── mt5_gui.py              # MT5 GUI 自动化 (deprecated)
-│   │   ├── bifu.py / browser.py    # Bifu Playwright (deprecated)
-│   │   └── mock.py                 # MockExecutor (测试模式)
-│   ├── config/
-│   │   └── settings.py             # Settings + 环境变量替换 + WorkerSourceConfig
-│   ├── notify/
-│   │   └── lark_notify.py          # LarkNotifier (多群逗号分隔)
-│   └── utils/
-│       └── http_client.py          # 共享 HTTP 客户端工厂
-├── mql5/
-│   ├── RelayBridge.mq5             # v4 文件协议 EA
-│   └── json_helper.mqh
-└── docs/                           # 见 docs/index.md
+│   │   └── gateway_client.py       # Gateway 客户端（WS/SSE、补发、去重）
+│   ├── analyzer/                   # 解析层（CF Gateway vendor 的同一份源码）
+│   ├── collector/                  # 消息源类型定义（analyzer 依赖）
+│   ├── executor/
+│   │   ├── _base_mt5.py            # MT5 共用交易逻辑基类
+│   │   ├── mt5.py                  # Windows 原生 API
+│   │   ├── mt5_ea.py               # EA Bridge（文件协议）
+│   │   ├── manager_api.py          # Manager API（HTTP，无终端）
+│   │   └── mock.py                 # Mock（test 模式）
+│   ├── web/                        # Worker 本地后台（auth/worker_api/worker_routes）
+│   ├── config/settings.py          # 配置 + 环境变量替换
+│   └── notify/lark_notify.py       # Lark 通知
+└── docs/
 ```
 
 ## 3. 核心接口

@@ -1,164 +1,75 @@
 # 核心流程
 
-## 1. 启动流程
+## 1. Worker 启动流程
 
-```
-main.py
+```text
+main.py --config configs/config.worker.yaml
     │
     ▼
 load_settings()
-    │
-    ├── 加载 config.yaml
+    ├── 加载 config.worker.yaml
+    ├── 自动加载 configs/.env.worker（同名 env 文件）
     ├── 替换环境变量（${VAR} / ${VAR:default}）
-    └── 返回 Settings 对象
+    └── mode 校验（仅 worker；gateway 已迁移 cloudflare-gateway/）
     │
     ▼
 RelayAgent(settings)
+    ├── _init_parser()         # 本地 chat 测试用（信号解析在 CF Gateway 完成）
+    ├── _init_executor()       # 按 executor.mt5 选通道:
+    │       manager_api → ManagerAPIExecutor（HTTP 直连 MT5 服务器，无终端）
+    │       docker_bridge → SiliconMT5Executor
+    │       ea_bridge   → MT5EAExecutor（共享文件协议）
+    │       gui_mode    → MT5GUIExecutor
+    │       其他         → MT5Executor（Windows 原生 API）
+    ├── GateEngine / SessionOps / AgentMonitor / 学习层 / 通知器
+    └── GatewayClient          # 连接 CF Gateway
+            gateway_url（wss:// 走 WebSocket，https:// 走 SSE）
+            last_seq 从 configs/.worker_gateway_state_<id>.json 恢复
     │
-    ├── _init_collectors()     # 初始化消息源
-    │   ├── TelegramCollector  (bot_token, chat_id, test_chat_id, user_ids)
-    │   └── LarkCollector      (app_id, app_secret, chat_id, websocket 模式)
-    │
-    ├── _init_parser()         # 初始化解析器
-    │   ├── LLMSignalParser    (strategy=llm，默认)
-    │   │   └── fallback_parser=RuleSignalParser  (LLM 失败时降级)
-    │   └── RuleSignalParser   (strategy=rule)
-    │
-    ├── _init_executor()       # 初始化执行器
-    │   ├── MT5Executor        (default_exchange=mt5, from_settings 构建)
-    │   │   └── 开仓前校验 SL/TP 方向 + stopsLevel 距离
-    │   └── MockExecutor       (Lark / TG 测试群默认使用, from_settings 构建)
-    │
-    ├── _init_notifier()       # 初始化 Lark 通知器
-    │   └── Webhook 或 Lark App API
-    │
-    └── TradeRateLimiter       # 每日 50 单上限
-```
-
-## 2. Agent 启动时序
-
-```
+    ▼
 agent.start()
-    │
-    ├── 启动所有 Collector
-    │       collector.start()
-    │       ├── Telegram: 启动后台线程轮询 (daemon thread)
-    │       └── Lark: 建立 WebSocket 长连接 (lark-oapi SDK)
-    │
-    ├── 连接执行器
-    │       executor.connect()
-    │
-    ├── 发送启动通知 → Lark Webhook
-    │
-    ├── 启动轮询任务 (asyncio.create_task)
-    │       每个 collector 一个任务
-    │       任务列表记录在 state.tasks
-    │
-    └── 启动 SL/TP 监控任务 (仅 MT5)
-            asyncio.create_task(_sl_tp_monitor_loop())
-            每 30 秒检查平仓历史
+    ├── executor.connect()
+    ├── SL/TP 监控任务（30s 轮询平仓历史）
+    ├── executor 健康重连任务（60s）
+    └── gateway_client.start() → "Gateway WebSocket connected"
 ```
 
-## 3. 消息处理流程
+## 2. 信号接收与执行（_execute_from_gateway_signal）
 
-### 3.1 传统模式（默认）
-
-```
-_poll_loop(collector)
-    │
-    └── while state.running:
-            messages = await collector.poll_messages()
-            for msg in messages:
-                await process_message(msg)
-```
-
-### 3.2 process_message 详细流程
-
-```
-Message (Telegram / Lark)
+```text
+CF Gateway 推送 entry {seq, ts, signal}
     │
     ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 1: 去重检查                                                  │
-│   state.is_duplicate_id(msg_id)? → return                       │
-│   state.add_processed_id(msg_id)                                 │
-└─────────────────────────────────────────────────────────────────┘
+GatewayClient
+    ├── trace_id 去重（LRU 500）
+    ├── 陈旧检查：signal.ts 距今 > 90s → 只推进 last_seq，不执行（防重启重放）
+    └── on_signal(signal_dict)
     │
     ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 2: 状态检查                                                 │
-│   if status == PAUSED: return                                   │
-│   state.record_message()                                        │
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 3: 时间窗口                                                  │
-│   time_checker.is_in_trading_window(msg.timestamp)              │
-│   不在窗口 → return                                             │
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 4: 信号解析                                                  │
-│   history = state.message_history[:10]                          │
-│   signal = await parser.parse(msg, history=history)             │
-│   state.append_history(f"{sender}: {content}")                  │
-│   if not signal.is_valid: return                                │
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 5: 金额校验                                                  │
-│   if signal.amount > max_amount_per_trade: return               │
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 6: 选择执行器（按消息源独立控制）                              │
-│   trading_mode = telegram.trading_mode 或 lark.trading_mode      │
-│   if trading_mode == "test": → mock executor                    │
-│   if trading_mode == "live": → real MT5 executor                │
-└─────────────────────────────────────────────────────────────────┘
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 7: 频率检查                                                  │
-│   相同信号类型 + 内容 5 分钟内不重复                               │
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 8: 执行交易                                                  │
-│   result = await executor.execute_signal(signal)                │
-│   MT5: 开仓前校验 SL/TP 方向 + stopsLevel 距离                    │
-│        动态检测 broker 成交模式 (FOK/IOC/RETURN)                  │
-│   state.record_trade(result.success)                            │
-└─────────────────────────────────────────────────────────────────┘
-    │
-    ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ Step 9: 发送交易通知                                              │
-│   成功 → 模拟交易 / MT5实盘 + 操作详情                           │
-│   失败 → 错误信息（含 No positions to close 也通知）              │
-│   来源: Lark → 发回 Lark 群; TG → 走 Webhook 到 Lark 通知群      │
-└─────────────────────────────────────────────────────────────────┘
+_execute_from_gateway_signal（Worker 侧完整安全管线）
+    ├── Step 1: source_rules 门禁
+    │       新源自动注册为 test（Mock 执行）并持久化回 config.worker.yaml
+    │       disabled → 丢弃；live → 真实执行器
+    ├── Step 2: signal_dict → TradingSignal 重建（含 entry_low/high 区间）
+    ├── Step 3: 无效信号（is_valid=false）只进看板日志，不执行
+    ├── Step 4: 金额校验（max_amount_per_trade）
+    ├── Step 5: 风控门控 GateEngine
+    │       取消拦截 / 开仓门禁（冲突策略、SL/TP 守卫、价格区间→挂单）
+    │       修改类信号经 Session 路由到目标持仓
+    ├── Step 6: 频率限制（每日上限 + 相同信号 5 分钟去重）
+    ├── Step 7: executor.execute_signal()
+    ├── Step 8: Session 注册（message_id ↔ 持仓/挂单绑定）
+    ├── Step 9: 通知（Lark webhook，区分 🧪 test / 🔴 live）
+    └── Step 10: last_seq 持久化（执行完成后才落盘，崩溃不丢信号）
 ```
 
-### 3.3 Pipeline 模式（实验性）
+## 3. 消息解析（发生在 CF Gateway）
 
-通过 `agent.experimental_pipeline: true`（配置项，内部映射为 `_use_pipeline`）开启，将上述流程替换为管线：
+解析逻辑与本仓库 `src/analyzer/` 同一份源码（cloudflare-gateway 通过
+`sync_vendor.sh` 同步）：LLM 意图识别（Workers AI）+ 正则提参，失败降级纯规则。
+详见 [算法逻辑](algorithm.md) 与 [cloudflare-gateway/README.md](../cloudflare-gateway/README.md)。
 
-```
-Message ──▶ Pipeline:
-  Paused → Dedup → Log → TimeWindow → Parse → Validity → Amount
-    → SelectExecutor → RateLimit → Execute → Record → Notify
-```
-
-每个步骤是独立的 `PipelineStep` 类，独立可测试。
-
-**注意**：Pipeline 模式下 Hook 系统（BEFORE_PARSE/AFTER_PARSE/BEFORE_EXECUTE/AFTER_EXECUTE）才会生效；默认 Legacy 模式不包含 Hook。
+Worker 本地的 chat 测试页（/admin/chat）走同一 parser，便于离线调试规则。
 
 ## 4. 统一状态 (AppState)
 
@@ -215,35 +126,11 @@ def check_risk(signal, **kwargs):
     return signal
 ```
 
-## 6. Telegram 收集流程
+## 6. 消息接入（发生在 CF Gateway）
 
-```
-Telegram Bot API (Long Polling)
-    │
-    ▼
-独立后台线程 (_poll_loop_thread)
-    │
-    ├── 每 3 秒调用 getUpdates (timeout=3)
-    ├── offset 递增避免重复消费
-    ├── 过滤: chat_id in {正式群, 测试群}
-    ├── 过滤: user_id in user_ids (如果配置)
-    ├── 过滤: msg_ts >= 服务启动时间 (不处理历史)
-    │
-    ▼
-Queue.put(Message)
-    │
-    ▼
-async poll_messages() → Queue.get_nowait() → 返回消息列表
-```
-
-### 6.1 消息分类
-
-| 消息来源 | chat_id | 执行器 | 通知标签 |
-|----------|---------|--------|----------|
-| 正式交易群/频道 | `TELEGRAM_CHAT_ID` | MT5Executor | 🔴 [MT5实盘] |
-| 测试群 | `TELEGRAM_TEST_CHAT_ID` | MockExecutor (默认) | 🧪 [模拟交易] |
-| 测试群 + `MT5_REAL_TRADING_FOR_TEST=true` | `TELEGRAM_TEST_CHAT_ID` | MT5Executor | 🔴 [MT5实盘] |
-| Lark 群 | `LARK_CHAT_ID` | MockExecutor (默认) | 🧪 [模拟交易] |
+Telegram（官方 setWebhook 推送）与飞书（事件订阅，支持 text/post 富文本、
+AES-256-CBC 解密、签名校验）的接入均由 cloudflare-gateway 承接，
+含群/人白名单过滤与事件去重。Worker 不再暴露任何 /webhook 端点。
 
 ## 7. SL/TP 监控流程
 
@@ -308,7 +195,6 @@ executor.execute_signal(signal)
 
 ### 8.3 送达路径
 
-| 消息来源 | 通知方式 |
-|----------|----------|
-| TG (正式群/测试群) | 全局 Lark Webhook (`LARK_WEBHOOK_URL`) |
-| Lark 群 | 使用消息源自身 App 发回当前群
+| 事件 | 通知方式 |
+|------|----------|
+| 交易执行 / SL/TP 触发 / 熔断告警 | Worker → Lark Webhook（`LARK_WEBHOOK_URL`，飞书群自定义机器人） |
