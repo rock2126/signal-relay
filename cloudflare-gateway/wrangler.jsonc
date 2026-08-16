@@ -46,7 +46,8 @@
     "MIN_CONFIDENCE": "0.7",
     // workers-ai = Cloudflare 边缘 GPU（AI binding）；回退第三方 API 时改回 custom
     "LLM_PROVIDER": "workers-ai",
-    "WORKERS_AI_MODEL": "@cf/deepseek-ai/deepseek-v4-flash-0731",
+    // 横评后选定：非推理、最快且中文喊单 5/5 全对（deepseek-v4-flash 3.9s / glm-4.7-flash 13.9s / llama-fast 1-2s）
+    "WORKERS_AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast",
     // 以下两项仅 LLM_PROVIDER=custom（第三方 API，如 OpenRouter）时生效
     "LLM_MODEL": "deepseek/deepseek-v4-flash-0731",
     "LLM_BASE_URL": "https://openrouter.ai/api/v1",
