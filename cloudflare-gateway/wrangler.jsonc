@@ -5,6 +5,11 @@
   "compatibility_date": "2026-08-01",
   "compatibility_flags": ["python_workers"],
 
+  // 自定义域（Cloudflare Registrar 购入，zone 同账号，部署时自动配 DNS + 证书）
+  "routes": [
+    { "pattern": "gw.relaysignal.dev", "custom_domain": true }
+  ],
+
   // Observability: Workers Logs + Traces 全量采样
   "observability": {
     "enabled": true,
