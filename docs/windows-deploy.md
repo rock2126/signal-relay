@@ -58,20 +58,22 @@ copy .env.example .env
 
 ```powershell
 cd relay
-scripts\start.bat
+.venv\Scripts\activate
+python main.py --config configs\config.worker.yaml
 ```
 
 #### 方式二：后台启动（推荐）
 
 ```powershell
-scripts\start_background.bat
+# pythonw 无窗口后台运行
+start /b pythonw main.py --config configs\config.worker.yaml > logs\relay_console.log 2>&1
 ```
 
 #### 方式三：Windows 任务计划（开机自启动）
 
 ```powershell
-# 创建任务计划
-schtasks /create /tn "Relay" /tr "C:\relay\scripts\start_background.bat" /sc onstart /ru SYSTEM
+# 创建任务计划（直接指向 pythonw，起始于项目根目录）
+schtasks /create /tn "Relay" /tr "C:\relay\.venv\Scripts\pythonw.exe C:\relay\main.py --config C:\relay\configs\config.worker.yaml" /sc onstart /ru SYSTEM
 ```
 
 或通过图形界面：
@@ -79,7 +81,7 @@ schtasks /create /tn "Relay" /tr "C:\relay\scripts\start_background.bat" /sc ons
 2. 创建基本任务
 3. 名称: `Relay Trading Agent`
 4. 触发器: `系统启动时`
-5. 操作: `启动程序` → `C:\relay\scripts\start_background.bat`
+5. 操作: `启动程序` → `C:\relay\.venv\Scripts\pythonw.exe`，参数 `main.py --config configs\config.worker.yaml`，起始于 `C:\relay`
 6. 条件: 取消 "只有在计算机使用交流电源时才启动"
 7. 设置: 勾选 "如果任务失败，每隔 1 分钟重新启动"
 
@@ -123,7 +125,7 @@ type logs\relay.log
 tasklist | findstr python
 
 # 停止服务
-scripts\stop.bat
+taskkill /f /im pythonw.exe
 
 # 或通过 API（本机访问免鉴权）
 curl -X POST http://localhost:8080/stop

@@ -30,11 +30,10 @@
     "SIGNAL_BACKLOG": "200",
     "MIN_CONFIDENCE": "0.7",
     "LLM_PROVIDER": "custom",
-    "LLM_MODEL": "deepseek-v4-flash-0731",
-    // Phase 1: 指向 Cloudflare AI Gateway 的 OpenAI 兼容端点即可获得
-    // 缓存/限流/观测，格式:
+    "LLM_MODEL": "deepseek/deepseek-v4-flash-0731",
+    // 与现网 VM Gateway 一致走 OpenRouter；升级 AI Gateway 时改为:
     // https://gateway.ai.cloudflare.com/v1/<ACCOUNT_ID>/<GATEWAY>/compat
-    "LLM_BASE_URL": "",
+    "LLM_BASE_URL": "https://openrouter.ai/api/v1",
     "TELEGRAM_CHAT_IDS": "",
     "TELEGRAM_USER_IDS": "",
     "LARK_CHAT_IDS": ""

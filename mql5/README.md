@@ -38,7 +38,7 @@ network permissions needed.
 
 4. In the relay worker config set `executor.mt5.ea_bridge: true`. Leave
    `ea_bridge_dir` empty for auto-detection (or use the Config page's
-   "自动检测" button / `scripts/find_mt5_bridge_dir.py`).
+   "自动检测" button).
 
 5. Start the relay agent (`python main.py --config configs/config.worker.yaml`).
 

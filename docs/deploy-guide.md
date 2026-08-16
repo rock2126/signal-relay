@@ -182,12 +182,12 @@ Gateway SSE connected
 
 **macOS 开机自启**（LaunchAgent）：
 ```bash
-cp scripts/com.relay.agent.plist ~/Library/LaunchAgents/
+# 按 docs 模板手动创建 ~/Library/LaunchAgents/com.relay.agent.plist（指向 .venv/bin/python main.py）
 launchctl load ~/Library/LaunchAgents/com.relay.agent.plist
 ```
 
 **Windows 开机自启**：
-运行 `scripts/start_background.bat` 或在任务计划程序中创建任务指向 `python main.py --config configs/config.worker.yaml`。
+任务计划程序创建任务，操作指向 `pythonw main.py --config configs\config.worker.yaml`（起始于项目根目录）。
 
 ---
 
