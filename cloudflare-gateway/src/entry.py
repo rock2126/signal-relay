@@ -123,7 +123,9 @@ async def lark_webhook_route(request: Request):
     chat_ids = {c.strip() for c in chat_ids_raw.split(",") if c.strip()}
     msg = lark_webhook.extract_message(decrypted, chat_ids=chat_ids or None)
     if msg is None:
-        print(f"lark: extract_message returned None (whitelist={sorted(chat_ids)!r})")
+        _m = (decrypted.get("event") or {}).get("message") or {}
+        print(f"lark: extract None — message_type={_m.get('message_type')!r} "
+              f"content={str(_m.get('content'))[:80]!r} keys={sorted(_m.keys())!r}")
         return {"status": "ignored"}
     result = await _do_call(env, "POST", "/ingest", msg)
     return {"status": result.get("status", "ok")}
