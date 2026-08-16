@@ -70,32 +70,16 @@ def _make_workers_ai_client(ai_binding, model: str):
             self._model = model
 
         async def chat(self, prompt: str) -> str:
-            payload = to_js(
-                {
-                    "messages": [{"role": "user", "content": prompt}],
-                    "max_completion_tokens": 2048,
-                    "reasoning_effort": "low",  # 信号解析不需要深度思考，降延迟
-                },
-                dict_converter=js.Object.fromEntries,
-            )
-            raw = await self._ai.run(self._model, payload)
-            # 兼容两种响应形态：OpenAI 格式 choices[].message.content / 旧格式 {response}
-            try:
-                data = raw.to_py() if hasattr(raw, "to_py") else raw
-            except Exception:
-                data = None
-            text = ""
-            if isinstance(data, dict):
-                if data.get("response"):
-                    text = str(data["response"])
-                else:
-                    choices = data.get("choices") or []
-                    if choices:
-                        text = str((choices[0].get("message") or {}).get("content") or "")
-            if not text:
-                text = str(getattr(raw, "response", None) or "")
+            raw = await self._ai.run(self._model, to_js({
+                "messages": [{"role": "user", "content": prompt}],
+                "max_completion_tokens": 2048,
+            }, dict_converter=js.Object.fromEntries))
+            data = raw.to_py() if hasattr(raw, "to_py") else raw
+            # 本模型输出为 OpenAI chat.completion 格式（见模型文档 Output schema）
+            text = (data.get("choices") or [{}])[0].get("message", {}).get("content", "") \
+                or data.get("response", "")
             # 剥掉思考模式的 <think> 段（DeepSeek V4 支持 thinking mode）
-            return _re.sub(r"<think>.*?</think>", "", text, flags=_re.DOTALL).strip()
+            return _re.sub(r"<think>.*?</think>", "", str(text), flags=_re.DOTALL).strip()
 
     return _WorkersAIClient()
 
@@ -258,9 +242,16 @@ class GatewayBroadcasterDO(DurableObject):
 
         if method == "POST" and path == "/parse":
             # 喊单解析测试：只解析不广播、不入历史（管理后台 Chat 页）
+            # 可选 body.model 临时指定 Workers AI 模型（用于横评延迟/质量）
             body = json.loads(await request.text())
             content = body.get("content", "")
-            parser = self._get_parser()
+            override_model = body.get("model", "")
+            if override_model and getattr(self.env, "AI", None) is not None:
+                from vendor.analyzer.signal_parser import LLMSignalParser
+                client = _make_workers_ai_client(self.env.AI, override_model)
+                parser = LLMSignalParser(client, 0.7, fallback_parser=self._build_rule_parser())
+            else:
+                parser = self._get_parser()
             signal = await parser.parse(content, history=self._core.recent_history())
             symbol = getattr(self.env, "SYMBOL", "XAUUSD") or "XAUUSD"
             msg = {"content": content, "sender_name": body.get("sender_name", "测试"),
