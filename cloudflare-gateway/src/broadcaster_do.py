@@ -1,14 +1,17 @@
 """GatewayBroadcasterDO — Durable Object 运行时胶水。
 
-状态逻辑全部在 do_logic.BroadcasterCore（纯 Python，可单测）；
-本文件只做三件事：
+状态逻辑全部在 do_logic.BroadcasterCore（纯 Python，可单测）；本文件负责：
 1. 用 DO 内置 SQLite (ctx.storage.sql) 实现 SqlStore 接口
-2. 在 DO 内完成 消息 → LLM/规则解析 → append_signal（解析进 DO 的原因：
-   滚动历史与 seq 都在这里，单点串行天然一致）
-3. HTTP JSON 路由（供入口 Worker 的 SSE 桥接层与管理 API 调用）
+2. 在 DO 内完成 消息 → LLM/规则解析 → append_signal（滚动历史与 seq
+   都在这里，单点串行天然一致）
+3. HTTP JSON 路由（SSE 桥接层与管理 API 调用）
+4. WebSocket 直推端点（hibernation API）：/worker/stream 带 Upgrade 头
+   时升级为 WS，信号 append 后毫秒级 ws.send，DO 空闲时可休眠省时长费
 
-注意：Python Workers 仍是 beta，ctx.storage.sql 行对象的字段访问形式
-（attribute vs dict）以 workerd 实际行为为准，_SqlStoreDO 已两种都处理。
+WS 帧协议 = SSE data 帧的同一 JSON：
+  连接确认 {"event": "connected", "worker_id": ...}
+  信号     {"seq", "ts", "signal": {...}}
+  踢线     {"event": "disconnect", "data": {"reason": ...}} 后跟 close
 """
 
 import json
@@ -93,6 +96,11 @@ class GatewayBroadcasterDO(DurableObject):
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
         method = request.method
 
+        # WebSocket 升级（入口 Worker 原样转发的 /worker/stream）
+        upgrade = (request.headers.get("Upgrade") or "").lower()
+        if path == "/worker/stream" and upgrade == "websocket":
+            return self._handle_ws_upgrade(params)
+
         if method == "POST" and path == "/ingest":
             body = json.loads(await request.text())
             return _json_response(await self._ingest(body))
@@ -105,6 +113,8 @@ class GatewayBroadcasterDO(DurableObject):
             reg = self._core.register(api_key, body.get("worker_id", ""), int(body.get("last_seq", 0)))
             if reg is None:
                 return _json_response({"error": "worker_id mismatch"}, status=403)
+            # SSE 注册也会 supersede 同 api_key 的旧 WS 连接
+            self._close_ws_connections(api_key, "superseded", except_token=reg["conn_token"])
             return _json_response(reg)
 
         if method == "GET" and path == "/pull":
@@ -133,14 +143,105 @@ class GatewayBroadcasterDO(DurableObject):
             w = self._core.toggle_worker(body.get("worker_id", ""))
             if w is None:
                 return _json_response({"error": "not found"}, status=404)
+            if w["status"] == "disabled":
+                self._close_ws_connections(w["api_key"], "disabled")
             return _json_response({"worker_id": w["worker_id"], "status": w["status"]})
 
         if method == "DELETE" and path.startswith("/workers/"):
             worker_id = path.rsplit("/", 1)[1]
+            entry = next((x for x in self._core.list_workers() if x["worker_id"] == worker_id), None)
             ok = self._core.delete_worker(worker_id)
+            if ok and entry:
+                self._close_ws_connections(entry["api_key"], "deleted")
             return _json_response({"deleted": ok}, status=200 if ok else 404)
 
         return _json_response({"error": f"no route {method} {path}"}, status=404)
+
+    # ── WebSocket 直推（hibernation API） ────────────────────────────
+
+    def _handle_ws_upgrade(self, params: dict):
+        import js
+        from js import Object, WebSocketPair
+        from pyodide.ffi import to_js
+
+        api_key = params.get("api_key", "")
+        if not self._core.verify_api_key(api_key):
+            return _json_response({"error": "invalid api_key"}, status=401)
+        reg = self._core.register(
+            api_key, params.get("worker_id", ""), int(params.get("last_seq", 0)),
+        )
+        if reg is None:
+            return _json_response({"error": "worker_id mismatch"}, status=403)
+
+        # supersede：踢掉同 api_key 的旧 WS 连接
+        self._close_ws_connections(api_key, "superseded", except_token=reg["conn_token"])
+
+        pair = WebSocketPair.new()
+        client, server = Object.values(pair)
+        self.ctx.acceptWebSocket(server)
+        # attachment 在 hibernation 唤醒后仍可读，存 JSON 字符串避免结构化克隆差异
+        server.serializeAttachment(json.dumps({
+            "api_key": api_key,
+            "worker_id": reg["worker_id"],
+            "conn_token": reg["conn_token"],
+        }))
+
+        server.send(json.dumps({"event": "connected", "worker_id": reg["worker_id"]}))
+        for entry in reg["replay"]:
+            server.send(json.dumps(entry))
+
+        return js.Response.new(
+            None, to_js({"status": 101, "webSocket": client}, dict_converter=Object.fromEntries),
+        )
+
+    @staticmethod
+    def _ws_meta(ws) -> dict:
+        try:
+            raw = ws.deserializeAttachment()
+            return json.loads(raw) if isinstance(raw, str) else {}
+        except Exception:
+            return {}
+
+    def _close_ws_connections(self, api_key: str, reason: str, except_token: str = "") -> None:
+        for ws in self.ctx.getWebSockets():
+            meta = self._ws_meta(ws)
+            if meta.get("api_key") != api_key or meta.get("conn_token") == except_token:
+                continue
+            try:
+                ws.send(json.dumps({"event": "disconnect", "data": {"reason": reason}}))
+                ws.close(1000, reason)
+            except Exception:
+                pass
+
+    def _push_ws(self, entry: dict) -> None:
+        payload = json.dumps(entry)
+        for ws in self.ctx.getWebSockets():
+            meta = self._ws_meta(ws)
+            if not meta:
+                continue
+            try:
+                ws.send(payload)
+                self._core.touch(meta["api_key"], meta["conn_token"], entry["seq"])
+            except Exception:
+                try:
+                    ws.close(1011, "send failed")
+                except Exception:
+                    pass
+
+    # hibernation 回调（运行时按 camelCase 方法名派发）
+    async def webSocketMessage(self, ws, message):  # noqa: N802
+        # Worker 客户端不发业务消息；容忍心跳类文本
+        return
+
+    async def webSocketClose(self, ws, code, reason, wasClean):  # noqa: N802
+        meta = self._ws_meta(ws)
+        if meta:
+            self._core.unregister(meta.get("api_key", ""), meta.get("conn_token", ""))
+
+    async def webSocketError(self, ws, error):  # noqa: N802
+        meta = self._ws_meta(ws)
+        if meta:
+            self._core.unregister(meta.get("api_key", ""), meta.get("conn_token", ""))
 
     # ── 消息 → 解析 → 广播 ──────────────────────────────────────────
 
@@ -158,4 +259,6 @@ class GatewayBroadcasterDO(DurableObject):
         symbol = getattr(self.env, "SYMBOL", "XAUUSD") or "XAUUSD"
         signal_dict = build_signal_dict(signal, msg, symbol)
         seq = self._core.append_signal(signal_dict)
+        # WS 在线连接毫秒级直推；SSE 桥接连接靠 /pull 轮询取走
+        self._push_ws({"seq": seq, "ts": signal_dict["ts"], "signal": signal_dict})
         return {"status": "ok", "seq": seq, "signal": signal_dict}

@@ -37,7 +37,11 @@ Lark 事件订阅 ───────┘        │ /ingest
 cd cloudflare-gateway
 uv run --group dev pytest            # 单测（27 个，无需 Cloudflare 环境）
 
-# 本地冒烟（需要 node；首次会下载 workerd）
+# 本地全链路 E2E（需要 node + 项目内 wrangler；首次会下载 workerd）
+# webhook 喊单 → 解析 → DO 广播 → SSE 收帧，已验证与 VM 版协议一致
+./e2e_smoke.sh
+
+# 或手动起 dev
 uv run --group deploy pywrangler dev
 
 # 配置密钥
@@ -83,9 +87,13 @@ uv run --group deploy pywrangler deploy
 
 ## 已知边界（v1）
 
-- Python Workers 为 beta；`ctx.storage.sql` 行对象与 DO stub `fetch` 的
-  FFI 细节以 `pywrangler dev` 实测为准（`_SqlStoreDO` 和 `_do_call`
-  是仅有的两个触点，已按官方示例编写）
+- Python Workers 为 beta；DO SQLite / stub fetch / ASGI 流式已通过
+  `e2e_smoke.sh` 在本地 workerd 实测（health / TG webhook / 规则解析 /
+  SSE 回放全通）；LLM 出站调用需部署后验证
+- **飞书加密模式暂不可用**：PyPI 的 `cryptography` wheel 在 Pyodide 下
+  启动即崩（WASM abort），已改为惰性导入——**验签（sha256）和非加密
+  事件订阅不受影响**；需要加密模式时改用 Pyodide 内置 cryptography
+  版本或 WebCrypto FFI
 - Worker 长连接走 SSE 桥接；DO 原生 WebSocket 直推（hibernation）留作
   后续优化——relay 客户端已支持 `wss://` 传输（`gateway_client.py`），
   服务端补上即可切换

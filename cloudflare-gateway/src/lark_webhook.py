@@ -12,7 +12,9 @@ import time
 from base64 import b64decode
 from typing import Optional
 
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+# cryptography 惰性导入：PyPI 版 wheel 在 Pyodide 下启动即崩（WASM abort），
+# 只有飞书"加密模式"才需要 AESGCM；验签走 stdlib hashlib，不受影响。
+# 若需加密模式，改用 Pyodide 内置 cryptography 版本或 WebCrypto FFI。
 
 
 def verify_signature(
@@ -52,6 +54,8 @@ def decrypt_event(event_data: dict, encrypt_key: str) -> Optional[dict]:
     if not encrypt_data:
         return event_data
     try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
         key = b64decode(encrypt_key)
         encrypted = b64decode(encrypt_data)
         nonce = encrypted[:12]

@@ -232,6 +232,12 @@ try:
 
     class Default(WorkerEntrypoint):
         async def fetch(self, request):
+            # WebSocket 升级绕过 ASGI，原样转发给 DO（保持 101 升级链路完整）
+            upgrade = (request.headers.get("Upgrade") or "").lower()
+            if upgrade == "websocket":
+                ns = self.env.BROADCASTER
+                stub = ns.get(ns.idFromName("main"))
+                return await stub.fetch(request)
             return await asgi.fetch(app, request, self.env)
 except ImportError:
     # 本地 pytest 环境没有 workers 运行时，只测 FastAPI app 的纯逻辑

@@ -14,10 +14,10 @@ Relay 是一个分布式交易信号跟单系统：Gateway（云端）接收 Tel
 | [Gateway/Worker 部署](deploy-guide.md) | 云端 Gateway + 客户 Worker 完整部署 |
 | [macOS 部署](macos-deploy-guide.md) | EA Bridge 文件协议方案（Wine 版 MT5） |
 | [Windows 部署](windows-deploy.md) | Windows 服务器部署（原生 MT5 API） |
-| [MT5 自动登录](mt5-auto-login.md) | 服务器重启后 MT5 自启动与自动登录 |
+| [无终端部署](manager-api-deploy.md) | Manager API 模式：直连自家 MT5 服务器，无需终端 |
 | [学习层熔断](learning-circuit.md) | 种子保护 + 学习模式熔断机制 |
-| [阿里云定时启停](aliyun-schedule.md) | 按交易时段启停 ECS 节约成本 |
 | [EA 安装](../mql5/README.md) | RelayBridge EA（v4 文件协议）安装与验证 |
+| [Cloudflare Gateway](../cloudflare-gateway/README.md) | Gateway 的 Workers 版（Python Workers + DO） |
 
 ## 架构概览
 

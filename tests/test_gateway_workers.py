@@ -35,37 +35,37 @@ class TestVerifyApiKey:
 
 
 class TestRegister:
-    def test_register_with_matching_worker_id(self):
+    async def test_register_with_matching_worker_id(self):
         workers = [WorkerRegistryEntry(worker_id="clientA", api_key="gwk_abc123")]
         b = GatewayBroadcaster(workers=workers)
-        conn = asyncio.get_event_loop().run_until_complete(b.register("gwk_abc123", "clientA", 0))
+        conn = await (b.register("gwk_abc123", "clientA", 0))
         assert conn is not None
         assert conn.worker_id == "clientA"
 
-    def test_register_with_mismatched_worker_id(self):
+    async def test_register_with_mismatched_worker_id(self):
         workers = [WorkerRegistryEntry(worker_id="clientA", api_key="gwk_abc123")]
         b = GatewayBroadcaster(workers=workers)
-        conn = asyncio.get_event_loop().run_until_complete(b.register("gwk_abc123", "wrongId", 0))
+        conn = await (b.register("gwk_abc123", "wrongId", 0))
         assert conn is None
 
-    def test_register_with_empty_query_worker_id(self):
+    async def test_register_with_empty_query_worker_id(self):
         workers = [WorkerRegistryEntry(worker_id="clientA", api_key="gwk_abc123")]
         b = GatewayBroadcaster(workers=workers)
-        conn = asyncio.get_event_loop().run_until_complete(b.register("gwk_abc123", "", 0))
+        conn = await (b.register("gwk_abc123", "", 0))
         assert conn is not None
         assert conn.worker_id == "clientA"
 
-    def test_register_legacy_mode_empty_workers(self):
+    async def test_register_legacy_mode_empty_workers(self):
         """When workers list is empty (broadcast_secret mode), register should succeed."""
         b = GatewayBroadcaster(secret="my-secret")
-        conn = asyncio.get_event_loop().run_until_complete(b.register("my-secret", "worker1", 0))
+        conn = await (b.register("my-secret", "worker1", 0))
         assert conn is not None
         assert conn.worker_id == "worker1"
 
-    def test_register_legacy_auto_worker_id(self):
+    async def test_register_legacy_auto_worker_id(self):
         """When workers list is empty and no worker_id provided, auto-generate from api_key."""
         b = GatewayBroadcaster(secret="my-secret")
-        conn = asyncio.get_event_loop().run_until_complete(b.register("my-secret", "", 0))
+        conn = await (b.register("my-secret", "", 0))
         assert conn is not None
         assert conn.worker_id == "my-secre"[:8]  # api_key[:8]
 
@@ -73,25 +73,23 @@ class TestRegister:
 class TestReplayOrdering:
     """Replay backlog must be captured atomically and ordered before live signals."""
 
-    def test_replay_captured_in_order_on_register(self):
+    async def test_replay_captured_in_order_on_register(self):
         b = GatewayBroadcaster(secret="s")
-        loop = asyncio.get_event_loop()
         for i in range(1, 4):
-            loop.run_until_complete(b.broadcast({"trace_id": f"t{i}"}))
+            await b.broadcast({"trace_id": f"t{i}"})
         # Worker reconnects having seen seq 1; replay must be seq 2,3 in order.
-        conn = loop.run_until_complete(b.register("s", "w", last_seq=1))
+        conn = await b.register("s", "w", last_seq=1)
         assert [e["seq"] for e in conn.replay] == [2, 3]
         # Replay is NOT pushed into the live queue (kept separate for ordering).
         assert conn.queue.empty()
 
-    def test_live_signal_goes_to_queue_not_replay(self):
+    async def test_live_signal_goes_to_queue_not_replay(self):
         b = GatewayBroadcaster(secret="s")
-        loop = asyncio.get_event_loop()
-        loop.run_until_complete(b.broadcast({"trace_id": "t1"}))
-        conn = loop.run_until_complete(b.register("s", "w", last_seq=1))
+        await b.broadcast({"trace_id": "t1"})
+        conn = await b.register("s", "w", last_seq=1)
         assert conn.replay == []  # nothing newer than seq 1
         # A broadcast after register lands on the live queue, not replay.
-        loop.run_until_complete(b.broadcast({"trace_id": "t2"}))
+        await b.broadcast({"trace_id": "t2"})
         assert conn.replay == []
         entry = conn.queue.get_nowait()
         assert entry["seq"] == 2

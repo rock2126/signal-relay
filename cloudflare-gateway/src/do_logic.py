@@ -170,6 +170,19 @@ class BroadcasterCore:
         )
         return {"entries": entries, "disconnect": None}
 
+    def unregister(self, api_key: str, conn_token: str) -> None:
+        """WS 关闭时注销；token 比对防止误删已 supersede 的新连接。"""
+        rows = self._db.exec("SELECT conn_token FROM conns WHERE api_key = ?", api_key)
+        if rows and rows[0]["conn_token"] == conn_token:
+            self._db.exec("DELETE FROM conns WHERE api_key = ?", api_key)
+
+    def touch(self, api_key: str, conn_token: str, last_seq: int) -> None:
+        """WS 推送成功后刷新 last_seen / last_seq。"""
+        self._db.exec(
+            "UPDATE conns SET last_seen = ?, last_seq = ? WHERE api_key = ? AND conn_token = ?",
+            time.time(), last_seq, api_key, conn_token,
+        )
+
     def online_workers(self) -> list[dict]:
         cutoff = time.time() - ONLINE_THRESHOLD_SECS
         rows = self._db.exec(
