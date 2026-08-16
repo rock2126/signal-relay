@@ -8,13 +8,16 @@ Webhook 事件订阅模式不需要 SDK）。算法与 relay 保持一字不差�
 
 import hashlib
 import json
+import sys
 import time
 from base64 import b64decode
 from typing import Optional
 
-# cryptography 惰性导入：PyPI 版 wheel 在 Pyodide 下启动即崩（WASM abort），
-# 只有飞书"加密模式"才需要 AESGCM；验签走 stdlib hashlib，不受影响。
-# 若需加密模式，改用 Pyodide 内置 cryptography 版本或 WebCrypto FFI。
+# AES-256-GCM 解密双实现：
+# - Workers (Pyodide): WebCrypto FFI —— PyPI 的 cryptography wheel 在
+#   Pyodide 下 import 即 WASM abort，绝不能在该环境导入
+# - 本地/VM: cryptography（惰性导入，仅解密路径需要）
+_IS_WORKERS = sys.platform == "emscripten"
 
 
 def verify_signature(
@@ -46,7 +49,24 @@ def verify_signature(
     return signature == expected
 
 
-def decrypt_event(event_data: dict, encrypt_key: str) -> Optional[dict]:
+async def _webcrypto_aes_gcm_decrypt(key: bytes, nonce: bytes, ciphertext_with_tag: bytes) -> bytes:
+    """Workers 环境下用浏览器级 WebCrypto 做 AES-256-GCM 解密。"""
+    import js
+    from pyodide.ffi import to_js
+
+    algo = js.Object.new()
+    algo.name = "AES-GCM"
+    crypto_key = await js.crypto.subtle.importKey(
+        "raw", to_js(key), algo, False, to_js(["decrypt"]),
+    )
+    params = js.Object.new()
+    params.name = "AES-GCM"
+    params.iv = to_js(nonce)
+    buf = await js.crypto.subtle.decrypt(params, crypto_key, to_js(ciphertext_with_tag))
+    return bytes(js.Uint8Array.new(buf).to_py())
+
+
+async def decrypt_event(event_data: dict, encrypt_key: str) -> Optional[dict]:
     """解密加密事件；未加密原样返回；解密失败返回 None（事件丢弃）。"""
     if not encrypt_key:
         return event_data
@@ -54,14 +74,16 @@ def decrypt_event(event_data: dict, encrypt_key: str) -> Optional[dict]:
     if not encrypt_data:
         return event_data
     try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
         key = b64decode(encrypt_key)
         encrypted = b64decode(encrypt_data)
         nonce = encrypted[:12]
         ciphertext_with_tag = encrypted[12:]
-        aesgcm = AESGCM(key)
-        decrypted = aesgcm.decrypt(nonce, ciphertext_with_tag, None)
+        if _IS_WORKERS:
+            decrypted = await _webcrypto_aes_gcm_decrypt(key, nonce, ciphertext_with_tag)
+        else:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+            decrypted = AESGCM(key).decrypt(nonce, ciphertext_with_tag, None)
         return json.loads(decrypted.decode())
     except Exception:
         return None

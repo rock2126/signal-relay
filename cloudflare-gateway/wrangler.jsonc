@@ -5,6 +5,14 @@
   "compatibility_date": "2026-08-01",
   "compatibility_flags": ["python_workers"],
 
+  // Observability: Workers Logs + Traces 全量采样
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": { "enabled": true },
+    "traces": { "enabled": true }
+  },
+
   "durable_objects": {
     "bindings": [
       { "name": "BROADCASTER", "class_name": "GatewayBroadcasterDO" }

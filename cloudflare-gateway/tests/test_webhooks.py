@@ -91,7 +91,7 @@ def test_lark_signature_expired_timestamp():
 
 # ── Lark 解密（AES-256-GCM，与 relay collector/lark.py 同格式） ──────
 
-def test_lark_decrypt_roundtrip():
+async def test_lark_decrypt_roundtrip():
     raw_key = os.urandom(32)
     encrypt_key_b64 = b64encode(raw_key).decode()
     plaintext = json.dumps({"header": {"event_type": "im.message.receive_v1"}, "event": {}})
@@ -99,18 +99,18 @@ def test_lark_decrypt_roundtrip():
     ciphertext = AESGCM(raw_key).encrypt(nonce, plaintext.encode(), None)
     payload = {"encrypt": b64encode(nonce + ciphertext).decode()}
 
-    out = lark_webhook.decrypt_event(payload, encrypt_key_b64)
+    out = await lark_webhook.decrypt_event(payload, encrypt_key_b64)
     assert out is not None
     assert out["header"]["event_type"] == "im.message.receive_v1"
 
 
-def test_lark_decrypt_failure_returns_none():
-    assert lark_webhook.decrypt_event({"encrypt": "not-base64!!"}, b64encode(os.urandom(32)).decode()) is None
+async def test_lark_decrypt_failure_returns_none():
+    assert await lark_webhook.decrypt_event({"encrypt": "not-base64!!"}, b64encode(os.urandom(32)).decode()) is None
 
 
-def test_lark_no_key_passthrough():
+async def test_lark_no_key_passthrough():
     data = {"event": {"x": 1}}
-    assert lark_webhook.decrypt_event(data, "") is data
+    assert await lark_webhook.decrypt_event(data, "") is data
 
 
 # ── Lark 事件提取 ───────────────────────────────────────────────────

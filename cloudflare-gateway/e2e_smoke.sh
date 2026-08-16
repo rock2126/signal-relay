@@ -22,6 +22,9 @@ echo
 echo
 echo "--- 4. WebSocket 直推（replay + 实时 push）"
 (cd .. && uv run --extra dev python cloudflare-gateway/ws_probe.py 8797) || { echo "E2E_FAIL(ws)"; kill $PID; exit 1; }
+echo
+echo "--- 5. Lark 加密事件（WebCrypto 解密 + 验签）"
+(cd .. && uv run --extra dev python cloudflare-gateway/lark_probe.py 8797) || { echo "E2E_FAIL(lark)"; kill $PID; exit 1; }
 kill $PID 2>/dev/null; wait $PID 2>/dev/null
 lsof -ti :8797 | xargs kill -9 2>/dev/null
 echo "E2E_DONE"

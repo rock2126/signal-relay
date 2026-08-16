@@ -1,3 +1,5 @@
 .venv/
 .wrangler/
 node_modules/
+.dev.vars
+.deploy-secrets.local

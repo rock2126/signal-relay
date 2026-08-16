@@ -90,10 +90,10 @@ uv run --group deploy pywrangler deploy
 - Python Workers 为 beta；DO SQLite / stub fetch / ASGI 流式已通过
   `e2e_smoke.sh` 在本地 workerd 实测（health / TG webhook / 规则解析 /
   SSE 回放全通）；LLM 出站调用需部署后验证
-- **飞书加密模式暂不可用**：PyPI 的 `cryptography` wheel 在 Pyodide 下
-  启动即崩（WASM abort），已改为惰性导入——**验签（sha256）和非加密
-  事件订阅不受影响**；需要加密模式时改用 Pyodide 内置 cryptography
-  版本或 WebCrypto FFI
+- **飞书加密模式已实现双后端**：Workers 上走 WebCrypto FFI（PyPI 的
+  `cryptography` wheel 在 Pyodide 下 import 即 WASM abort，绝不能在该
+  环境导入），本地/测试走 cryptography；`lark_probe.py` 已在 workerd
+  里验证加密事件解密 + 验签拒绝（本地密钥放 `.dev.vars`，勿提交真实密钥）
 - Worker 长连接走 SSE 桥接；DO 原生 WebSocket 直推（hibernation）留作
   后续优化——relay 客户端已支持 `wss://` 传输（`gateway_client.py`），
   服务端补上即可切换

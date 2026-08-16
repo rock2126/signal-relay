@@ -100,7 +100,7 @@ async def lark_webhook_route(request: Request):
     ):
         raise HTTPException(status_code=401, detail="signature verification failed")
 
-    decrypted = lark_webhook.decrypt_event(event_data, encrypt_key)
+    decrypted = await lark_webhook.decrypt_event(event_data, encrypt_key)
     if decrypted is None:
         return {"status": "ignored"}
     # 解密后可能内嵌 url_verification
