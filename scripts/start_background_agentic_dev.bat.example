@@ -1,0 +1,43 @@
+@echo off
+REM Relay (mt5-macos-support) 后台启动脚本 - Windows VPC 部署
+REM 开机自启通过 Windows 任务计划程序调用此脚本
+
+cd /d %~dp0..
+
+REM ========================================
+REM 1. Python 路径检测
+REM ========================================
+set PYTHON_PATH=C:\Users\Administrator\AppData\Local\Programs\Python\Python311\pythonw.exe
+if not exist "%PYTHON_PATH%" set PYTHON_PATH=C:\Python311\pythonw.exe
+if not exist "%PYTHON_PATH%" set PYTHON_PATH=C:\Users\Administrator\AppData\Local\Programs\Python\Python312\pythonw.exe
+
+if not exist "%PYTHON_PATH%" (
+    echo ERROR: Python not found
+    pause
+    exit /b 1
+)
+
+REM ========================================
+REM 2. 配置检测
+REM ========================================
+if not exist ".env.local" (
+    echo WARNING: .env.local not found! Copy .env.local.example and fill credentials.
+)
+if not exist "config.local.yaml" (
+    echo WARNING: config.local.yaml not found! Using configs/config.yaml defaults.
+)
+
+REM ========================================
+REM 3. 目录准备
+REM ========================================
+if not exist "logs" mkdir logs
+if not exist "%USERPROFILE%\.relay" mkdir "%USERPROFILE%\.relay"
+
+REM ========================================
+REM 4. 启动
+REM ========================================
+set PYTHONUNBUFFERED=1
+start /B "" "%PYTHON_PATH%" main.py > logs\relay_console.log 2>&1
+
+echo Relay started (http://localhost:8080/admin/dashboard)
+echo To stop: taskkill /f /im pythonw.exe

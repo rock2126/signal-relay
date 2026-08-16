@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Relay Admin - 看板</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-brand">Relay Admin</div>
+        <div class="navbar-links">
+            <a href="/admin/dashboard" class="active">看板</a>
+            <a href="/admin/config">配置</a>
+            <a href="/admin/rules">规则</a>
+        </div>
+    </nav>
+    <main class="container">
+<div id="app">
+  <div class="status-bar">
+    <div class="status-card">
+      <span class="label">广播信号</span>
+      <span class="value">${ signalCount }</span>
+    </div>
+    <div v-for="c in collectors" :key="c.name" class="status-card">
+      <span class="label">${ c.source === 'telegram' ? 'TG:' : 'Lark:' }${ c.name }</span>
+      <span class="value" :class="c.running ? 'profit' : 'loss'">
+        ${ c.running ? '🟢 运行中' : '🔴 已停止' }
+      </span>
+      <small>今日: ${ c.messages_today || 0 } 条</small>
+    </div>
+  </div>
+
+  <!-- 远程登录 (magic link generation) -->
+  <div class="panel">
+    <h3>远程登录</h3>
+    <p style="color:#999;font-size:0.85rem;margin-bottom:8px;">生成一次性登录链接（5分钟有效，本地IP可生成）</p>
+    <button onclick="generateMagicLink()" style="padding:6px 16px;background:#4caf50;color:#fff;border:none;border-radius:4px;cursor:pointer;">
+      生成登录链接
+    </button>
+    <div id="magic-link-result" style="margin-top:8px;display:none;">
+      <input type="text" id="magic-link-url" readonly style="width:100%;padding:4px;background:#1a1a2e;color:#e0e0e0;border:1px solid #444;border-radius:4px;">
+      <button onclick="copyMagicLink()" style="margin-top:4px;padding:4px 12px;background:#2196f3;color:#fff;border:none;border-radius:4px;cursor:pointer;">
+        复制
+      </button>
+    </div>
+  </div>
+
+  <!-- 已注册 Worker -->
+  <div class="panel">
+    <h3>已注册 Worker (${ registeredWorkers.length })</h3>
+    <button @click="showCreateWorkerModal()" style="margin-bottom:8px;padding:4px 12px;background:#4caf50;color:#fff;border:none;border-radius:4px;cursor:pointer;">
+      新增 Worker
+    </button>
+    <table>
+      <thead><tr><th>Worker ID</th><th>状态</th><th>创建时间</th><th>最后在线</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr v-for="w in registeredWorkers" :key="w.worker_id">
+          <td>${ w.worker_id }</td>
+          <td>
+            <span :style="w.status === 'active' ? 'color:#4caf50' : 'color:#f44336'">
+              ${ w.status === 'active' ? '活跃' : '已停用' }
+            </span>
+          </td>
+          <td>${ w.created_at ? w.created_at.slice(0, 19).replace('T', ' ') : '-' }</td>
+          <td>${ w.last_seen ? formatTime(w.last_seen) : '-' }</td>
+          <td>
+            <button @click="toggleWorker(w.worker_id)" style="padding:2px 8px;background:#ff9800;color:#fff;border:none;border-radius:3px;cursor:pointer;">
+              ${ w.status === 'active' ? '停用' : '启用' }
+            </button>
+          </td>
+        </tr>
+        <tr v-if="registeredWorkers.length === 0"><td colspan="5" class="empty">暂无注册 Worker</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Create Worker Modal -->
+  <div v-if="showModal" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:1000;" @click.self="showModal=false">
+    <div style="background:#1a1a2e;padding:2rem;border-radius:8px;min-width:400px;">
+      <h3 style="color:#e0e0e0;margin-bottom:1rem;">新增 Worker</h3>
+      <input v-model="newWorkerId" placeholder="Worker ID (留空自动生成)" style="width:100%;padding:8px;background:#0d0d1a;color:#e0e0e0;border:1px solid #444;border-radius:4px;margin-bottom:1rem;">
+      <div v-if="createdWorker" style="background:#0d0d1a;padding:1rem;border-radius:4px;margin-bottom:1rem;">
+        <div style="color:#4caf50;margin-bottom:0.5rem;">✅ Worker 创建成功</div>
+        <div style="color:#999;font-size:0.85rem;margin-bottom:0.5rem;">API Key (仅显示一次，请妥善保存):</div>
+        <input :value="createdWorker.api_key" readonly style="width:100%;padding:6px;background:#000;color:#4caf50;border:1px solid #4caf50;border-radius:4px;font-family:monospace;">
+        <button @click="copyApiKey" style="margin-top:8px;padding:4px 12px;background:#2196f3;color:#fff;border:none;border-radius:4px;cursor:pointer;">复制</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button @click="createWorker" style="padding:6px 16px;background:#4caf50;color:#fff;border:none;border-radius:4px;cursor:pointer;">创建</button>
+        <button @click="showModal=false" style="padding:6px 16px;background:#666;color:#fff;border:none;border-radius:4px;cursor:pointer;">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 当前在线连接 -->
+  <div class="panel">
+    <h3>当前在线连接 (${ onlineWorkers.length })</h3>
+    <table>
+      <thead><tr><th>Worker ID</th><th>连接时间</th><th>Last Seq</th><th>延迟</th></tr></thead>
+      <tbody>
+        <tr v-for="w in onlineWorkers" :key="w.worker_id">
+          <td>${ w.worker_id }</td>
+          <td>${ formatTime(w.connected_at) }</td>
+          <td>${ w.last_seq }</td>
+          <td>${ signalCount - w.last_seq }</td>
+        </tr>
+        <tr v-if="onlineWorkers.length === 0"><td colspan="4" class="empty">暂无在线连接</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel" style="margin-top:1.5rem;">
+    <h3>实时信号流 (${ signals.length })</h3>
+    <div class="tabs" style="margin-bottom:0.5rem;">
+      <button v-for="t in tabs" :key="t.key"
+              :class="activeTab === t.key ? 'tab-active' : ''" style="margin-right:4px;padding:2px 8px;border:1px solid #444;background:#222;color:#ccc;cursor:pointer;border-radius:3px;"
+              @click="activeTab = t.key">${ t.label } (${ t.count })</button>
+    </div>
+    <div v-if="filteredSignals.length === 0" style="color:#666;padding:1rem;">等待信号...</div>
+    <table v-else>
+      <thead><tr><th>时间</th><th>来源</th><th>发送者</th><th>消息</th><th>信号</th></tr></thead>
+      <tbody>
+        <tr v-for="s in filteredSignals" :key="s.trace_id">
+          <td style="white-space:nowrap;">${ formatTime(s.ts) }</td>
+          <td>${ sourceLabel(s) }</td>
+          <td>${ s.sender || '' }</td>
+          <td style="max-width:250px;overflow:hidden;text-overflow:ellipsis;">${ s.raw || '' }</td>
+          <td>${ signalBadge(s.signal_type) } ${ s.signal_type }</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+    </main>
+<script>
+async function generateMagicLink() {
+  try {
+    const r = await fetch("/admin/api/generate-magic-link", { method: "POST" });
+    if (!r.ok) { const d = await r.json(); alert(d.error || d.detail || "Failed"); return; }
+    const d = await r.json();
+    document.getElementById("magic-link-url").value = d.url;
+    document.getElementById("magic-link-result").style.display = "block";
+  } catch (e) { alert("Failed to generate link"); }
+}
+function copyMagicLink() {
+  const el = document.getElementById("magic-link-url");
+  el.select();
+  navigator.clipboard.writeText(el.value);
+}
+</script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="/static/js/dashboard_gateway.js"></script>
+</body>
+</html>

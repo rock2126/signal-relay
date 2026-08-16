@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Relay Admin{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-brand">Relay Admin</div>
+        <div class="navbar-links">
+            <a href="/admin/dashboard" class="{% if page == 'dashboard' %}active{% endif %}">看板</a>
+            <a href="/admin/config" class="{% if page == 'config' %}active{% endif %}">配置</a>
+            <a href="/admin/chat" class="{% if page == 'chat' %}active{% endif %}">测试</a>
+        </div>
+    </nav>
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,40 @@
+# Relay 分布式部署 — Gateway 配置模板
+mode: gateway
+
+gateway:
+  broadcast_secret: ${GATEWAY_SECRET:}
+  signal_backlog: 200
+  workers: []
+
+message_sources:
+  telegram:
+    - name: "[TG]Orion学院主群"
+      enabled: true
+      bot_token: ${TELEGRAM_BOT_TOKEN}
+      chat_id: ${TELEGRAM_CHAT_ID}
+      lark_mirror_webhook: ${TG_MIRROR_WEBHOOK_URL:}
+  lark:
+    - name: "[Lark]交易信号群"
+      enabled: ${LARK_ENABLED:false}
+      app_id: ${LARK_APP_ID:}
+      app_secret: ${LARK_APP_SECRET:}
+      chat_id: ${LARK_CHAT_ID:}
+
+parser:
+  strategy: llm
+  min_confidence: 0.7
+  llm:
+    provider: ${LLM_PROVIDER:custom}
+    model: ${LLM_MODEL:qwen-plus}
+    api_key: ${LLM_API_KEY}
+    base_url: ${LLM_BASE_URL:}
+
+server:
+  host: 0.0.0.0
+  port: 8080
+
+logging:
+  level: INFO
+
+notification:
+  enabled: false

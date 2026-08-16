@@ -1,0 +1,152 @@
+[
+  {
+    "message": "现在多",
+    "predicted_action": "open_long",
+    "confidence": 0.95,
+    "actual_signal_type": "open_long",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "简洁开多指令，无价格参数"
+  },
+  {
+    "message": "现在空",
+    "predicted_action": "open_short",
+    "confidence": 0.95,
+    "actual_signal_type": "open_short",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "简洁开空指令"
+  },
+  {
+    "message": "黄金要涨了来一波",
+    "predicted_action": "open_long",
+    "confidence": 0.9,
+    "actual_signal_type": "open_long",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "口语化做多指令"
+  },
+  {
+    "message": "感觉要跌了空一下",
+    "predicted_action": "open_short",
+    "confidence": 0.9,
+    "actual_signal_type": "open_short",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "口语化做空指令"
+  },
+  {
+    "message": "平多",
+    "predicted_action": "close_long",
+    "confidence": 0.95,
+    "actual_signal_type": "close_long",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "简洁平多指令"
+  },
+  {
+    "message": "全部平掉",
+    "predicted_action": "close_all",
+    "confidence": 0.95,
+    "actual_signal_type": "close_all",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "全部平仓指令"
+  },
+  {
+    "message": "止损调到 4766",
+    "predicted_action": "set_stop_loss",
+    "confidence": 0.9,
+    "actual_signal_type": "set_stop_loss",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "修改止损价，注意不是平仓指令"
+  },
+  {
+    "message": "止盈放到 4850",
+    "predicted_action": "set_take_profit",
+    "confidence": 0.9,
+    "actual_signal_type": "set_take_profit",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "修改止盈价"
+  },
+  {
+    "message": "黄金今天走势怎么看",
+    "predicted_action": "none",
+    "confidence": 0.95,
+    "actual_signal_type": "none",
+    "trade_success": false,
+    "execution_error": "讨论类消息，不是交易指令",
+    "source": "telegram",
+    "note": "行情讨论/分析，不触发交易"
+  },
+  {
+    "message": "你觉得会涨吗",
+    "predicted_action": "none",
+    "confidence": 0.95,
+    "actual_signal_type": "none",
+    "trade_success": false,
+    "execution_error": "提问类消息，不是交易指令",
+    "source": "telegram",
+    "note": "提问/讨论，不触发交易"
+  },
+  {
+    "message": "支撑位 4700，压力位 4800",
+    "predicted_action": "none",
+    "confidence": 0.9,
+    "actual_signal_type": "none",
+    "trade_success": false,
+    "execution_error": "参考信息，不是交易指令",
+    "source": "telegram",
+    "note": "技术分析/参考位，不触发交易"
+  },
+  {
+    "message": "今天行情不错啊",
+    "predicted_action": "none",
+    "confidence": 0.95,
+    "actual_signal_type": "none",
+    "trade_success": false,
+    "execution_error": "感叹类消息，不是交易指令",
+    "source": "telegram",
+    "note": "感叹/闲聊，不触发交易"
+  },
+  {
+    "message": "加仓 0.1 手",
+    "predicted_action": "open_long",
+    "confidence": 0.8,
+    "actual_signal_type": "open_long",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "加仓 = 同方向开仓，需结合上下文判断方向"
+  },
+  {
+    "message": "止损 4766，止盈 4820，多 0.05",
+    "predicted_action": "open_long",
+    "confidence": 0.95,
+    "actual_signal_type": "open_long",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "完整开多指令，含止损止盈和手数"
+  },
+  {
+    "message": "顺势做多",
+    "predicted_action": "open_long",
+    "confidence": 0.9,
+    "actual_signal_type": "open_long",
+    "trade_success": true,
+    "execution_error": "",
+    "source": "telegram",
+    "note": "顺势交易指令，明确方向"
+  }
+]

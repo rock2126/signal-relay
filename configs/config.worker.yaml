@@ -1,0 +1,36 @@
+mode: worker
+worker:
+  gateway_url: ${GATEWAY_URL}
+  api_key: ${WORKER_API_KEY}
+  worker_id: ${WORKER_ID}
+message_sources:
+  telegram:
+  - name: ''
+    enabled: false
+parser:
+  strategy: llm
+executor:
+  default_exchange: mt5
+  mt5:
+    enabled: true
+    symbol: XAUUSD
+    default_amount: 0.01
+    magic: 234000
+    ea_bridge: true
+    ea_bridge_dir: ''
+trading:
+  strict_time_window: false
+  initial_balance: ${INITIAL_BALANCE:0}
+notification:
+  enabled: true
+  lark_webhook_url: ${LARK_WEBHOOK_URL:}
+server:
+  host: 0.0.0.0
+  port: 8080
+logging:
+  level: DEBUG
+source_rules:
+  '[Lark]交易信号群':
+    status: test
+  '[TG]Orion学院主群':
+    status: disabled

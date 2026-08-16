@@ -1,0 +1,79 @@
+{% extends "base_worker.html" %}
+{% block content %}
+<div id="app" data-initial-balance="{{ initial_balance | default(0) }}" data-mode="{{ mode | default('worker') }}">
+  <div class="status-bar">
+    <div class="status-card" :class="{connected: connected}">
+      <span class="status-dot"></span>
+      ${ connected ? 'MT5 已连接' : 'MT5 未连接' }
+      <small v-if="server">(${ server })</small>
+    </div>
+    <div class="status-card">
+      <span class="label">净值</span>
+      <span class="value">${ formatMoney(equity) }</span>
+    </div>
+    <div class="status-card">
+      <span class="label">净值率</span>
+      <span class="value">${ navRatio }%</span>
+    </div>
+    <div v-for="c in sourceCards" :key="c.key" class="status-card"
+         :style="{cursor: (c.isWorkerSource || c.isCollector) ? 'pointer' : 'default'}"
+         :title="c.isWorkerSource ? '点击切换: 停用 → 测试 → 实盘' : ''"
+         @click="c.isGateway ? null : c.isWorkerSource ? toggleSource(c.key) : c.isVirtual ? null : toggleCollector(c.key)">
+      <span class="label">${ c.display }</span>
+      <span class="value" :class="c.mode === 'live' ? 'profit' : c.mode === 'disabled' ? 'loss' : ''">
+        ${ c.emoji } ${ c.status }
+      </span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>当前持仓 (${ (positions || []).length })</h3>
+    <table>
+      <thead><tr><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>当前价</th><th>SL/TP</th><th>盈亏</th></tr></thead>
+      <tbody>
+        <tr v-for="p in positions" :key="p.ticket">
+          <td>${ p.symbol }</td>
+          <td :class="p.type == 'buy' ? 'profit' : 'loss'">${ p.type == 'buy' ? '多' : '空' }</td>
+          <td>${ p.volume }</td>
+          <td>${ p.price_open }</td>
+          <td>${ p.price_current }</td>
+          <td>${ p.sl || '-' } / ${ p.tp || '-' }</td>
+          <td :class="p.profit >= 0 ? 'profit' : 'loss'">${ formatMoney(p.profit) }</td>
+        </tr>
+        <tr v-if="positions.length === 0"><td colspan="7" class="empty">暂无持仓</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h3>实时信号与交易</h3>
+    <div class="timeline-tabs">
+      <button v-for="tab in tabs" :key="tab.key"
+              :class="{active: activeTab === tab.key}"
+              @click="activeTab = tab.key">
+        ${ tab.label } (${ tab.count })
+      </button>
+    </div>
+    <div class="timeline">
+      <div v-for="item in filteredTimeline" :key="item.key" class="timeline-item">
+        <div class="signal-row">
+          <span class="time">${ formatTime(item.ts) }</span>
+          <span class="source">${ sourceDisplay(item) }</span>
+          <span class="raw">${ item.raw }</span>
+          <span v-if="item.signal_type && item.signal_type !== 'none'" class="sig-type">→ ${ item.signal_type }</span>
+          <span v-if="item.signal_type && item.signal_type !== 'none'" :class="item.success ? 'ok' : 'err'">${ item.success ? '✅' : '❌ ' + item.error }</span>
+          <span v-else class="info">${ item.error ? 'ℹ️ ' + item.error : '' }</span>
+        </div>
+        <div v-if="item.trade" class="trade-card" :class="{success: item.trade.success, fail: !item.trade.success}">
+          <div class="trade-card-body" v-html="item.trade.body" style="white-space: pre-line; font-size: 0.8rem; color: #999;"></div>
+        </div>
+      </div>
+      <div v-if="filteredTimeline.length === 0" class="empty">暂无信号</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="/static/js/dashboard.js"></script>
+{% endblock %}
