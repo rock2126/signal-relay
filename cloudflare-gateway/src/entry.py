@@ -105,7 +105,11 @@ async def lark_webhook_route(request: Request):
 
     decrypted = await lark_webhook.decrypt_event(event_data, encrypt_key)
     if decrypted is None:
+        print("lark: decrypt failed, event discarded")
         return {"status": "ignored"}
+    _etype = (decrypted.get("header") or {}).get("event_type", "") or decrypted.get("event_type", "")
+    _chat = ((decrypted.get("event") or {}).get("message") or {}).get("chat_id", "")
+    print(f"lark: event_type={_etype!r} chat_id={_chat!r} has_sig={has_sig}")
     # 加密形态的 url_verification：解密后校验 token 再回 challenge
     if decrypted.get("type") == "url_verification":
         if verification_token and decrypted.get("token", "") != verification_token:
@@ -119,6 +123,7 @@ async def lark_webhook_route(request: Request):
     chat_ids = {c.strip() for c in chat_ids_raw.split(",") if c.strip()}
     msg = lark_webhook.extract_message(decrypted, chat_ids=chat_ids or None)
     if msg is None:
+        print(f"lark: extract_message returned None (whitelist={sorted(chat_ids)!r})")
         return {"status": "ignored"}
     result = await _do_call(env, "POST", "/ingest", msg)
     return {"status": result.get("status", "ok")}
