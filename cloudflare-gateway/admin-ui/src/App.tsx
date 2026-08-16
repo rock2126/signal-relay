@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AuthError, addWorker, clearToken, deleteWorker, extractRule, getConfig,
-  getPrompt, getRules, getSignals, getSources, getState, getToken, getWorkers,
-  parseTest, savePrompt, saveRules, setToken, testRules, toggleSource, toggleWorker,
+  getControlResult, getPrompt, getRules, getSignals, getSources, getState,
+  getToken, getWorkerTelemetry, getWorkers, parseTest, savePrompt, saveRules,
+  sendWorkerControl, setToken, testRules, toggleSource, toggleWorker,
 } from "./api";
 import type {
   ConfigResp, RuleKind, RuleSet, RulesResp, SignalDict, SignalEntry,
-  SignalType, SourceRow, StateResp, WorkerRow,
+  SignalType, SourceRow, StateResp, Telemetry, WorkerRow,
 } from "./types";
 
 // ── 通用 ────────────────────────────────────────────────────────────
@@ -406,6 +407,7 @@ function ParseTest() {
 
 function Workers() {
   const [workers, setWorkers] = useState<WorkerRow[]>([]);
+  const [expanded, setExpanded] = useState<string>("");
   const [newId, setNewId] = useState("");
   const [created, setCreated] = useState<{ worker_id: string; api_key: string } | null>(null);
   const [err, setErr] = useState("");
@@ -455,9 +457,10 @@ function Workers() {
       <table className="tbl">
         <thead><tr><th>Worker</th><th>api_key</th><th>状态</th><th>最近在线</th><th></th></tr></thead>
         <tbody>
-          {workers.map((w) => (
+          {workers.map((w) => ([
             <tr key={w.worker_id} className={w.status === "disabled" ? "disabled-row" : ""}>
-              <td>{w.worker_id}</td>
+              <td className="clickable" onClick={() => setExpanded(expanded === w.worker_id ? "" : w.worker_id)}>
+                {expanded === w.worker_id ? "▼ " : "▶ "}{w.worker_id}</td>
               <td><code>{w.api_key}</code></td>
               <td><span className={`pill ${w.status}`}>{w.status === "active" ? "启用" : "停用"}</span></td>
               <td>{ago(w.last_seen)}</td>
@@ -472,11 +475,120 @@ function Workers() {
                   }
                 }}>删除</button>
               </td>
-            </tr>
-          ))}
+            </tr>,
+            expanded === w.worker_id && (
+              <tr key={w.worker_id + "-detail"}>
+                <td colSpan={5}><WorkerDetail workerId={w.worker_id} /></td>
+              </tr>
+            ),
+          ]))}
           {workers.length === 0 && <tr><td colSpan={5} className="empty">未配置注册表（共享密钥模式）</td></tr>}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+
+// ── Worker 详情（遥测 + 远程控制，对等原本地 dashboard） ─────────────
+
+function WorkerDetail({ workerId }: { workerId: string }) {
+  const [tel, setTel] = useState<Telemetry | null>(null);
+  const [updatedAt, setUpdatedAt] = useState(0);
+  const [err, setErr] = useState("");
+  const [ctrlMsg, setCtrlMsg] = useState("");
+
+  const refresh = useCallback(async () => {
+    try {
+      const r = await getWorkerTelemetry(workerId);
+      setTel(r.data);
+      setUpdatedAt(r.updated_at);
+      setErr("");
+    } catch (e) {
+      if (e instanceof AuthError) throw e;
+      setErr("暂无遥测（worker 需 wss:// 连接且版本支持上报）");
+    }
+  }, [workerId]);
+
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => void refresh(), 10000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const control = async (action: string, params: Record<string, string> = {}) => {
+    setCtrlMsg("下发中…");
+    try {
+      const r = await sendWorkerControl(workerId, action, params);
+      if (!r.sent) {
+        setCtrlMsg("❌ worker 不在线（WS 未连接）");
+        return;
+      }
+      for (let i = 0; i < 10; i++) {
+        await new Promise((res) => setTimeout(res, 800));
+        const cr = await getControlResult(r.control_id);
+        if (!cr.pending) {
+          setCtrlMsg(cr.ok ? `✅ ${cr.detail}` : `❌ ${cr.detail}`);
+          void refresh();
+          return;
+        }
+      }
+      setCtrlMsg("⏳ 未收到回执（worker 可能离线）");
+    } catch (e) {
+      setCtrlMsg(String(e));
+    }
+  };
+
+  if (err) return <div className="worker-detail"><div className="empty">{err}</div></div>;
+  if (!tel) return <div className="worker-detail"><div className="empty">加载中…</div></div>;
+
+  return (
+    <div className="worker-detail">
+      <div className="tel-row">
+        <span className={`dot ${tel.mt5_connected ? "online" : "offline"}`} />
+        <b>{tel.executor || "无执行器"}</b>
+        <span className="muted">{tel.symbol}</span>
+        <span>净值 <b>{tel.equity.toFixed(2)}</b></span>
+        <span className={`pill ${tel.status === "running" ? "active" : "disabled"}`}>{tel.status}</span>
+        <span className="muted">更新于 {ago(updatedAt)}</span>
+        <span className="tel-ops">
+          <button className="link" onClick={() => void control(tel.status === "paused" ? "resume" : "pause")}>
+            {tel.status === "paused" ? "恢复" : "暂停"}
+          </button>
+        </span>
+      </div>
+
+      {tel.positions.length > 0 ? (
+        <table className="tbl sub">
+          <thead><tr><th>ticket</th><th>品种</th><th>方向</th><th>手数</th><th>开仓价</th><th>浮盈</th></tr></thead>
+          <tbody>
+            {tel.positions.map((p) => (
+              <tr key={p.ticket}>
+                <td>{p.ticket}</td><td>{p.symbol}</td>
+                <td><SignalBadge type={p.direction === "long" ? "open_long" : "open_short"} /></td>
+                <td>{p.size}</td><td>{p.entry_price}</td>
+                <td className={p.pnl >= 0 ? "pnl-pos" : "pnl-neg"}>{p.pnl.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <div className="muted" style={{ padding: "6px 0" }}>无持仓</div>}
+
+      <div className="rules-ctrl">
+        {Object.entries(tel.source_rules).map(([source, status]) => (
+          <span key={source} className="rule-chip">
+            {source}
+            {(["disabled", "test", "live"] as const).map((s) => (
+              <button key={s}
+                className={`chip-btn ${status === s ? `on-${s}` : ""}`}
+                onClick={() => void control("set_source_rule", { source, status: s })}>
+                {s === "disabled" ? "停" : s === "test" ? "测" : "实"}
+              </button>
+            ))}
+          </span>
+        ))}
+      </div>
+      {ctrlMsg && <div className="muted">{ctrlMsg}</div>}
     </div>
   );
 }

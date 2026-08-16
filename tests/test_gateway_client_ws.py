@@ -142,3 +142,55 @@ async def test_url_scheme_selects_transport(tmp_path):
         await client._connect_and_receive()
 
     assert [s["trace_id"] for s in received] == ["tid_a"]
+
+
+# ── 遥测上行 + 控制下行 ─────────────────────────────────────────────
+
+async def test_ws_telemetry_and_control(tmp_path):
+    """服务端下发 control → 客户端执行并回执；遥测帧按周期上行。"""
+    upstream: list[dict] = []
+    done = asyncio.Event()
+
+    async def handler(ws):
+        await ws.send(json.dumps({"event": "connected", "worker_id": "w1"}))
+        await ws.send(json.dumps({
+            "event": "control", "control_id": "c123",
+            "action": "set_source_rule", "params": {"source": "Telegram", "status": "test"},
+        }))
+        async for raw in ws:
+            frame = json.loads(raw)
+            upstream.append(frame)
+            # 收到回执 + 至少一帧遥测后结束
+            if any(f["event"] == "control_result" for f in upstream) and \
+               any(f["event"] == "telemetry" for f in upstream):
+                done.set()
+                await ws.send(json.dumps({"event": "disconnect", "data": {"reason": "done"}}))
+                return
+
+    server = await websockets.serve(handler, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+
+    controls: list[tuple[str, dict]] = []
+
+    async def on_control(action, params):
+        controls.append((action, params))
+        return True, f"{params['source']} → {params['status']}"
+
+    async def telemetry():
+        return {"equity": 10000.0, "mt5_connected": True}
+
+    client = GatewayClient(
+        gateway_url=f"ws://127.0.0.1:{port}", api_key="k1", worker_id="w1",
+        on_control=on_control, telemetry_provider=telemetry, telemetry_interval=0.2,
+    )
+    client._running = True
+    try:
+        await asyncio.wait_for(client._connect_and_receive_ws(), timeout=10)
+    finally:
+        server.close()
+        await server.wait_closed()
+
+    assert controls == [("set_source_rule", {"source": "Telegram", "status": "test"})]
+    results = [f for f in upstream if f["event"] == "control_result"]
+    assert results[0]["control_id"] == "c123" and results[0]["ok"] is True
+    assert any(f["event"] == "telemetry" and f["data"]["equity"] == 10000.0 for f in upstream)

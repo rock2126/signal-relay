@@ -27,6 +27,9 @@ class GatewayClient:
         on_signal: Optional[Callable[[dict], Awaitable[None]]] = None,
         reconnect_interval: float = 5.0,
         state_path: Optional[str] = None,
+        telemetry_provider: Optional[Callable[[], Awaitable[dict]]] = None,
+        on_control: Optional[Callable[[str, dict], Awaitable[tuple[bool, str]]]] = None,
+        telemetry_interval: float = 30.0,
     ):
         self._gateway_url = gateway_url.rstrip("/")
         self._api_key = api_key
@@ -39,6 +42,12 @@ class GatewayClient:
         self._running = False
         self._connected = False  # True only after SSE connected event received
         self._task: Optional[asyncio.Task] = None
+        # 双向能力（仅 WS 传输）：遥测上行 + 控制下行
+        self._telemetry_provider = telemetry_provider
+        self._on_control = on_control
+        self._telemetry_interval = telemetry_interval
+        self._ws = None
+        self._telemetry_task: Optional[asyncio.Task] = None
 
     def _load_last_seq(self) -> int:
         if not self._state_path or not self._state_path.exists():
@@ -138,23 +147,69 @@ class GatewayClient:
             f"(worker_id={self._worker_id}, last_seq={self._last_seq})"
         )
         async with websockets.connect(url, ping_interval=20, ping_timeout=20) as ws:
+            self._ws = ws
             self._connected = True
             logger.info("Gateway WebSocket connected")
-            async for raw in ws:
-                if not self._running:
-                    break
-                try:
-                    frame = json.loads(raw)
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                event = frame.get("event")
-                if event == "connected":
-                    continue
-                if event == "disconnect":
-                    logger.info("Gateway sent disconnect event (WS); will reconnect")
-                    break
-                await self._process_entry(frame)
+            if self._telemetry_provider:
+                self._telemetry_task = asyncio.create_task(self._telemetry_loop())
+            try:
+                async for raw in ws:
+                    if not self._running:
+                        break
+                    try:
+                        frame = json.loads(raw)
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+                    event = frame.get("event")
+                    if event == "connected":
+                        continue
+                    if event == "disconnect":
+                        logger.info("Gateway sent disconnect event (WS); will reconnect")
+                        break
+                    if event == "control":
+                        await self._handle_control_frame(frame)
+                        continue
+                    await self._process_entry(frame)
+            finally:
+                if self._telemetry_task:
+                    self._telemetry_task.cancel()
+                    self._telemetry_task = None
+                self._ws = None
         self._connected = False
+
+    async def _telemetry_loop(self) -> None:
+        """每 telemetry_interval 秒经 WS 上报一帧遥测（MT5 状态/净值/持仓/源规则）。"""
+        while self._running and self._ws is not None:
+            try:
+                data = await self._telemetry_provider()
+                await self._ws.send(json.dumps({"event": "telemetry", "data": data}, ensure_ascii=False))
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.debug(f"telemetry send failed: {e}")
+            await asyncio.sleep(self._telemetry_interval)
+
+    async def _handle_control_frame(self, frame: dict) -> None:
+        """处理 Gateway 下发的控制命令并回执结果。"""
+        control_id = frame.get("control_id", "")
+        action = frame.get("action", "")
+        params = frame.get("params") or {}
+        if not self._on_control:
+            ok, detail = False, "worker has no control handler"
+        else:
+            try:
+                ok, detail = await self._on_control(action, params)
+            except Exception as e:
+                ok, detail = False, f"control handler error: {e}"
+        logger.info(f"control {action}({params}) → ok={ok} {detail}")
+        try:
+            if self._ws is not None:
+                await self._ws.send(json.dumps({
+                    "event": "control_result", "control_id": control_id,
+                    "ok": ok, "detail": detail,
+                }, ensure_ascii=False))
+        except Exception as e:
+            logger.debug(f"control result send failed: {e}")
 
     async def _handle_sse_line(self, line: str) -> None:
         # Track the SSE `event:` field so event-typed frames (e.g. disconnect)

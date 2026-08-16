@@ -156,3 +156,21 @@ def test_custom_rules_roundtrip(core):
     assert core.get_custom_rules() == {"open_long": ["梭哈\\s*(\\d+)"]}
     core.set_custom_rules({})
     assert core.get_custom_rules() == {}
+
+
+# ── 遥测与控制回执 ──────────────────────────────────────────────────
+
+def test_telemetry_save_and_get(core):
+    assert core.get_telemetry("w1") is None
+    core.save_telemetry("w1", '{"equity": 10000, "mt5_connected": true}')
+    t = core.get_telemetry("w1")
+    assert t["data"]["equity"] == 10000
+    core.save_telemetry("w1", '{"equity": 9999}')  # 覆盖更新
+    assert core.get_telemetry("w1")["data"]["equity"] == 9999
+
+
+def test_control_result_roundtrip(core):
+    assert core.get_control_result("c1") is None
+    core.save_control_result("c1", "w1", True, "Telegram → live")
+    r = core.get_control_result("c1")
+    assert r["ok"] is True and r["worker_id"] == "w1"

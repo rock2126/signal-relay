@@ -1,8 +1,8 @@
 // 管理 API 客户端 — Bearer ADMIN_TOKEN（localStorage 持久化）
 
 import type {
-  ConfigResp, ExtractResp, RuleSet, RulesResp, SignalDict, SignalEntry,
-  SourceRow, StateResp, WorkerRow,
+  ConfigResp, ControlResp, ControlResult, ExtractResp, RuleSet, RulesResp,
+  SignalDict, SignalEntry, SourceRow, StateResp, TelemetryResp, WorkerRow,
 } from "./types";
 
 const TOKEN_KEY = "relay_admin_token";
@@ -59,3 +59,10 @@ export const getPrompt = () =>
   api<{ custom: string; default: string }>("GET", "/admin/api/prompt");
 export const savePrompt = (prompt: string) =>
   api<{ status?: string; error?: string }>("PUT", "/admin/api/prompt", { prompt });
+
+export const getWorkerTelemetry = (workerId: string) =>
+  api<TelemetryResp>("GET", `/admin/api/workers/${encodeURIComponent(workerId)}/telemetry`);
+export const sendWorkerControl = (workerId: string, action: string, params: Record<string, string> = {}) =>
+  api<ControlResp>("POST", `/admin/api/workers/${encodeURIComponent(workerId)}/control`, { action, params });
+export const getControlResult = (controlId: string) =>
+  api<ControlResult>("GET", `/admin/api/control-result/${controlId}`);

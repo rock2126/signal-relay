@@ -81,3 +81,39 @@ export interface ConfigResp {
   vars: Record<string, string>;
   secrets: Record<string, boolean>;
 }
+
+export interface TelemetryPosition {
+  ticket: string;
+  symbol: string;
+  direction: string;
+  size: number;
+  entry_price: number;
+  pnl: number;
+}
+
+export interface Telemetry {
+  ts: number;
+  status: string;
+  executor: string;
+  symbol: string;
+  mt5_connected: boolean;
+  equity: number;
+  positions: TelemetryPosition[];
+  source_rules: Record<string, "disabled" | "test" | "live">;
+}
+
+export interface TelemetryResp {
+  data: Telemetry;
+  updated_at: number;
+}
+
+export interface ControlResp {
+  control_id: string;
+  sent: boolean;
+}
+
+export interface ControlResult {
+  pending?: boolean;
+  ok?: boolean;
+  detail?: string;
+}

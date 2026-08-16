@@ -165,3 +165,26 @@ h3 { margin: 20px 0 10px; font-size: 14px; color: var(--muted); font-weight: 600
   font-family: ui-monospace, Menlo, monospace; font-size: 12px; resize: vertical;
 }
 .prompt-editor:focus { border-color: var(--accent); outline: none; }
+
+/* Worker 详情（遥测 + 控制） */
+.worker-detail { background: var(--panel-2); border-radius: 8px; padding: 12px 16px; }
+.tel-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.tel-ops { margin-left: auto; }
+.dot.offline { background: var(--red); }
+.tbl.sub { background: var(--panel); font-size: 13px; }
+.pnl-pos { color: var(--green); }
+.pnl-neg { color: var(--red); }
+.clickable { cursor: pointer; user-select: none; }
+.rules-ctrl { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.rule-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 8px; font-size: 12px;
+}
+.chip-btn {
+  background: none; border: 1px solid var(--border); color: var(--muted);
+  padding: 1px 8px; border-radius: 4px; font-size: 11px; cursor: pointer;
+}
+.chip-btn.on-live { background: rgba(46,204,143,.2); color: var(--green); border-color: var(--green); }
+.chip-btn.on-test { background: rgba(245,184,61,.2); color: var(--amber); border-color: var(--amber); }
+.chip-btn.on-disabled { background: rgba(255,92,92,.2); color: var(--red); border-color: var(--red); }

@@ -203,6 +203,37 @@ class GatewayBroadcasterDO(DurableObject):
                 int(params.get("after", 0)),
             ))
 
+        if method == "GET" and path == "/telemetry":
+            t = self._core.get_telemetry(params.get("worker_id", ""))
+            if t is None:
+                return _json_response({"error": "no telemetry"}, status=404)
+            return _json_response(t)
+
+        if method == "POST" and path == "/control":
+            body = json.loads(await request.text())
+            worker_id = body.get("worker_id", "")
+            import uuid as _uuid
+            control_id = _uuid.uuid4().hex[:12]
+            frame = json.dumps({
+                "event": "control", "control_id": control_id,
+                "action": body.get("action", ""), "params": body.get("params") or {},
+            }, ensure_ascii=False)
+            sent = False
+            for ws in self.ctx.getWebSockets():
+                if self._ws_meta(ws).get("worker_id") == worker_id:
+                    try:
+                        ws.send(frame)
+                        sent = True
+                    except Exception:
+                        pass
+            return _json_response({"control_id": control_id, "sent": sent})
+
+        if method == "GET" and path == "/control-result":
+            r = self._core.get_control_result(params.get("control_id", ""))
+            if r is None:
+                return _json_response({"pending": True})
+            return _json_response(r)
+
         if method == "GET" and path == "/state":
             return _json_response({
                 "workers": self._core.online_workers(),
@@ -398,8 +429,27 @@ class GatewayBroadcasterDO(DurableObject):
 
     # hibernation 回调（运行时按 camelCase 方法名派发）
     async def webSocketMessage(self, ws, message):  # noqa: N802
-        # Worker 客户端不发业务消息；容忍心跳类文本
-        return
+        """Worker 上行帧：telemetry（状态快照）/ control_result（控制回执）。"""
+        meta = self._ws_meta(ws)
+        if not meta:
+            return
+        try:
+            frame = json.loads(str(message))
+        except (json.JSONDecodeError, TypeError):
+            return
+        event = frame.get("event")
+        if event == "telemetry":
+            self._core.save_telemetry(
+                meta.get("worker_id", ""),
+                json.dumps(frame.get("data") or {}, ensure_ascii=False),
+            )
+        elif event == "control_result":
+            self._core.save_control_result(
+                frame.get("control_id", ""),
+                meta.get("worker_id", ""),
+                bool(frame.get("ok")),
+                str(frame.get("detail", "")),
+            )
 
     async def webSocketClose(self, ws, code, reason, wasClean):  # noqa: N802
         meta = self._ws_meta(ws)

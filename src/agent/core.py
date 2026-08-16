@@ -107,6 +107,8 @@ class RelayAgent:
                 worker_id=self.settings.worker.worker_id,
                 on_signal=self._execute_from_gateway_signal,
                 state_path=str(_state_path),
+                telemetry_provider=self._collect_telemetry,
+                on_control=self._handle_gateway_control,
             )
 
         # 构建 Pipeline（实验性，默认关闭）
@@ -1310,6 +1312,55 @@ class RelayAgent:
 
         except Exception as e:
             logger.error(f"[Worker] _execute_from_gateway_signal error: {e}", exc_info=True)
+
+    async def _collect_telemetry(self) -> dict:
+        """采集遥测帧（经 WS 上报 Gateway，供 CF 管理后台展示）。"""
+        import time as _t
+        data: dict = {
+            "ts": int(_t.time()),
+            "status": self.state.status.value,
+            "executor": self.executor.exchange_name if self.executor else "",
+            "symbol": getattr(self.executor, "symbol", "") if self.executor else "",
+            "mt5_connected": False,
+            "equity": 0.0,
+            "positions": [],
+            "source_rules": {k: v.status for k, v in self.settings.source_rules.items()},
+            "trades_today": self.rate_limiter.trades_today() if hasattr(self.rate_limiter, "trades_today") else None,
+        }
+        try:
+            if self.executor:
+                data["mt5_connected"] = await self.executor.is_connected()
+                if data["mt5_connected"]:
+                    data["equity"] = await self.executor.get_account_equity()
+                    data["positions"] = [
+                        {"ticket": p.ticket, "symbol": p.symbol, "direction": p.direction,
+                         "size": p.size, "entry_price": p.entry_price, "pnl": p.unrealized_pnl}
+                        for p in await self.executor.get_positions()
+                    ]
+        except Exception as e:
+            logger.debug(f"telemetry collect failed: {e}")
+        return data
+
+    async def _handle_gateway_control(self, action: str, params: dict) -> tuple[bool, str]:
+        """执行 Gateway 下发的控制命令（CF 管理后台远程操作）。"""
+        from ..config.settings import WorkerSourceConfig
+        if action == "set_source_rule":
+            source = params.get("source", "")
+            status = params.get("status", "")
+            if status not in ("disabled", "test", "live"):
+                return False, f"invalid status: {status}"
+            if source not in self.settings.source_rules:
+                return False, f"unknown source: {source}"
+            self.settings.source_rules[source] = WorkerSourceConfig(status=status)
+            self._save_source_rules()
+            return True, f"{source} → {status}"
+        if action == "pause":
+            self.state.pause()
+            return True, "paused"
+        if action == "resume":
+            self.state.resume()
+            return True, "resumed"
+        return False, f"unknown action: {action}"
 
     def _save_source_rules(self) -> None:
         """Persist source_rules to the runtime config file (only in worker mode).

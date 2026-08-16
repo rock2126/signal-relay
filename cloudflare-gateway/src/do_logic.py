@@ -63,6 +63,18 @@ _SCHEMA = [
         k TEXT PRIMARY KEY,
         v TEXT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS telemetry (
+        worker_id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at REAL NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS control_results (
+        control_id TEXT PRIMARY KEY,
+        worker_id TEXT NOT NULL,
+        ok INTEGER NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        ts REAL NOT NULL
+    )""",
 ]
 
 
@@ -291,6 +303,36 @@ class BroadcasterCore:
 
     def set_custom_rules(self, rules: dict) -> None:
         self.kv_set("parser_rules", json.dumps(rules, ensure_ascii=False))
+
+    # ── Worker 遥测与控制回执 ───────────────────────────────────────
+
+    def save_telemetry(self, worker_id: str, payload_json: str) -> None:
+        self._db.exec(
+            "INSERT OR REPLACE INTO telemetry (worker_id, payload, updated_at) VALUES (?, ?, ?)",
+            worker_id, payload_json, time.time(),
+        )
+
+    def get_telemetry(self, worker_id: str) -> Optional[dict]:
+        rows = self._db.exec("SELECT payload, updated_at FROM telemetry WHERE worker_id = ?", worker_id)
+        if not rows:
+            return None
+        return {"data": json.loads(rows[0]["payload"]), "updated_at": rows[0]["updated_at"]}
+
+    def save_control_result(self, control_id: str, worker_id: str, ok: bool, detail: str) -> None:
+        now = time.time()
+        self._db.exec(
+            "INSERT OR REPLACE INTO control_results (control_id, worker_id, ok, detail, ts) VALUES (?, ?, ?, ?, ?)",
+            control_id, worker_id, 1 if ok else 0, detail, now,
+        )
+        self._db.exec("DELETE FROM control_results WHERE ts < ?", now - 3600)
+
+    def get_control_result(self, control_id: str) -> Optional[dict]:
+        rows = self._db.exec("SELECT * FROM control_results WHERE control_id = ?", control_id)
+        if not rows:
+            return None
+        r = rows[0]
+        return {"control_id": r["control_id"], "worker_id": r["worker_id"],
+                "ok": bool(r["ok"]), "detail": r["detail"], "ts": r["ts"]}
 
     # ── 事件去重（Lark/TG 重推） ─────────────────────────────────────
 

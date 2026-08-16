@@ -319,6 +319,36 @@ async def admin_add_worker(request: Request, authorization: str = Header(default
     return await _do_call(env, "POST", "/workers", body)
 
 
+@app.get("/admin/api/workers/{worker_id}/telemetry")
+async def admin_worker_telemetry(
+    worker_id: str, request: Request, authorization: str = Header(default=""),
+):
+    env = _require_admin(request, authorization)
+    from urllib.parse import quote
+    return await _do_call(env, "GET", f"/telemetry?worker_id={quote(worker_id)}")
+
+
+@app.post("/admin/api/workers/{worker_id}/control")
+async def admin_worker_control(
+    worker_id: str, request: Request, authorization: str = Header(default=""),
+):
+    env = _require_admin(request, authorization)
+    body = await request.json()
+    return await _do_call(env, "POST", "/control", {
+        "worker_id": worker_id,
+        "action": body.get("action", ""),
+        "params": body.get("params") or {},
+    })
+
+
+@app.get("/admin/api/control-result/{control_id}")
+async def admin_control_result(
+    control_id: str, request: Request, authorization: str = Header(default=""),
+):
+    env = _require_admin(request, authorization)
+    return await _do_call(env, "GET", f"/control-result?control_id={control_id}")
+
+
 @app.post("/admin/api/workers/toggle")
 async def admin_toggle_worker(request: Request, authorization: str = Header(default="")):
     env = _require_admin(request, authorization)
