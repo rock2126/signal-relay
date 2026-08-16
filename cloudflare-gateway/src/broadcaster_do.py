@@ -109,10 +109,15 @@ class GatewayBroadcasterDO(DurableObject):
         """校验并热应用自定义 Prompt。Returns 错误信息或 None。"""
         from vendor.analyzer import signal_parser as _sp
         target = prompt or self._default_intent_prompt
+        # 1) 必需占位符必须全部出现（缺 {message} 等会让解析静默失效）
+        missing = [k for k in self._PROMPT_PLACEHOLDERS if f"{{{k}}}" not in target]
+        if missing:
+            return "Prompt 模板缺少必需占位符: " + " ".join(f"{{{k}}}" for k in missing)
+        # 2) 模板必须可 format（捕获多余/非法的花括号）
         try:
             target.format(**{k: "x" for k in self._PROMPT_PLACEHOLDERS})
         except (KeyError, IndexError, ValueError) as e:
-            return f"Prompt 模板无效（必须保留 {{{'}/{'.join(self._PROMPT_PLACEHOLDERS)}}} 占位符）: {e}"
+            return f"Prompt 模板无法渲染（JSON 示例等字面花括号需写成 {{{{ }}}}）: {e}"
         self._core.kv_set("parser_prompt", prompt)
         _sp.INTENT_PROMPT = target
         return None
