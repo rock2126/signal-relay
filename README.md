@@ -63,6 +63,7 @@ python main.py --config configs/config.worker.yaml
 | 风控 | Worker | 开仓门控、持仓冲突策略、每日单数上限、SL/TP 方向校验、保本损、缺损单告警 |
 | 学习层 | Worker | 交易结果反馈学习 + 种子保护 + 按模式熔断（[详解](docs/learning-circuit.md)） |
 | SL/TP 监控 | Worker | 轮询平仓历史，止损/止盈触发自动推送飞书通知 |
+| 遥测与远程控制 | 双向 | Worker 经 WS 每 30s 上报 MT5 状态/净值/持仓/源规则；CF 后台可远程切每源 test/live、暂停/恢复 |
 
 ## 管理后台
 

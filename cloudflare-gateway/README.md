@@ -94,6 +94,9 @@ Worker 注册表 CRUD / 配置只读视图。
 | `GET/PUT /admin/api/prompt` | 意图 Prompt（热生效，占位符校验） |
 | `POST /admin/api/parse-test` | 全链路解析测试（可选 `model` 临时指定） |
 | `GET /admin/api/config` | 非敏感 vars + 密钥就位状态（只读） |
+| `GET /admin/api/workers/{id}/telemetry` | Worker 遥测快照（MT5/净值/持仓/源规则，WS 上报） |
+| `POST /admin/api/workers/{id}/control` | 远程控制：set_source_rule / pause / resume |
+| `GET /admin/api/control-result/{cid}` | 控制回执查询 |
 
 ## 已知边界
 
