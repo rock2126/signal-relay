@@ -36,7 +36,8 @@
 │                   MT5Executor（Windows 原生 API）                │
 │                                                                 │
 │  后台任务：SL/TP 监控、pending 同步、孤儿清理、健康重连           │
-│  Web 后台：dashboard / config / chat（本机免密 + Magic Link）    │
+│  本地接口：/health + /admin/api/*（本机免密 + Magic Link；        │
+│            管理 UI 在 Cloudflare Gateway）                       │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -101,7 +102,7 @@ signal-relay/
 │   │   ├── mt5_ea.py               # EA Bridge（文件协议）
 │   │   ├── manager_api.py          # Manager API（HTTP，无终端）
 │   │   └── mock.py                 # Mock（test 模式）
-│   ├── web/                        # Worker 本地后台（auth/worker_api/worker_routes）
+│   ├── web/                        # Worker 本地 admin API（auth/shared_routes/worker_api）
 │   ├── config/settings.py          # 配置 + 环境变量替换
 │   └── notify/lark_notify.py       # Lark 通知
 └── docs/

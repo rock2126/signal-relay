@@ -69,7 +69,8 @@ _execute_from_gateway_signal（Worker 侧完整安全管线）
 `sync_vendor.sh` 同步）：LLM 意图识别（Workers AI）+ 正则提参，失败降级纯规则。
 详见 [算法逻辑](algorithm.md) 与 [cloudflare-gateway/README.md](../cloudflare-gateway/README.md)。
 
-Worker 本地的 chat 测试页（/admin/chat）走同一 parser，便于离线调试规则。
+Worker 本地的 Chat 测试接口（`POST /admin/api/chat/test`）走同一 parser，
+便于离线调试规则；页面版 Chat 在 Gateway 管理后台。
 
 ## 4. 统一状态 (AppState)
 

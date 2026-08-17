@@ -48,7 +48,7 @@ Telegram Webhook ─┐
 | MT5 校验 | SL/TP 方向校验、stopsLevel 距离、动态成交模式 |
 | SL/TP 监控 | 轮询平仓历史，自动推送止损/止盈报告 |
 | 风控 | 开仓门控、冲突策略、每日上限、保本损、学习层熔断 |
-| 管理后台 | Gateway（React @ gw.relaysignal.dev）+ Worker 本地（FastAPI + 本机免密） |
+| 管理后台 | Gateway（React @ gw.relaysignal.dev）；Worker 本地仅 `/admin/api/*` JSON 接口（本机免密） |
 
 ## 快速链接
 

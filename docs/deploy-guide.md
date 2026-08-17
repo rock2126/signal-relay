@@ -17,8 +17,7 @@
 ```bash
 git clone https://github.com/jokerr9/signal-relay.git
 cd signal-relay
-python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[web-ui]"
+uv sync   # 或: python3 -m venv .venv && source .venv/bin/activate && pip install -e .
 ```
 
 ## 三、配置
@@ -64,11 +63,13 @@ python main.py --config configs/config.worker.yaml
 Gateway WebSocket connected
 ```
 
-浏览器打开本地看板 `http://localhost:8080/admin/dashboard`（本机免密）。
+Worker 是无头模式：看板、源管理等 UI 在 **Cloudflare Gateway 管理后台**
+（`gw.relaysignal.dev`），本机只暴露 `/health`、`/admin/api/*` 等 JSON
+接口（本机免密）。
 
 **新信号源默认 live（真实执行）**：Gateway 推来的新源自动注册并立即真实下单；
 如需保守模式，`config.worker.yaml` 设 `worker.default_source_status: test`（Mock 执行，
-看板确认后再切 live）。已注册源可随时在看板或 `source_rules` 中切换。
+Gateway 看板确认后再切 live）。已注册源可随时在 Gateway 看板或 `source_rules` 中切换。
 
 ## 五、开机自启
 
