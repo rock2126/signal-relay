@@ -13,7 +13,7 @@ executor:
   default_exchange: mt5
   mt5:
     enabled: true
-    symbol: BTCUSD  # 周末测试用；周一开市换回 XAUUSD
+    symbol: XAUUSD.e  # 黄金；bifu 品种带后缀，裸 XAUUSD 会 10013 拒单。周末测试可临时换 BTCUSD，开市换回
     default_amount: 0.01
     magic: 234000
     ea_bridge: false

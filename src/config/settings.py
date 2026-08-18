@@ -101,6 +101,9 @@ class MT5ExecutorConfig(BaseModel):
     login: int = 0
     password: str = ""
     server: str = ""
+    # 必须用 MT5 服务器上的完整品种名：bifu 服务器带后缀（如 XAUUSD.e），
+    # 裸 XAUUSD 下单会被 MT5 以 10013 Invalid request 拒单；
+    # 不确定时先查 GET /api/v1/query/symbols 确认
     symbol: str = "XAUUSD"
     default_amount: float = 0.02
     # GUI 模式（Mac/Linux）

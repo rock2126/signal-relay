@@ -51,6 +51,7 @@ class ManagerAPIExecutor(BaseExecutor):
         *,
         base_url: str,
         login: int,
+        # 服务器上的完整品种名，bifu 带后缀（如 XAUUSD.e），裸名会被 10013 拒单
         symbol: str = "XAUUSD",
         default_amount: float = 0.02,
         magic: int = 234000,
@@ -137,7 +138,8 @@ class ManagerAPIExecutor(BaseExecutor):
             self._connected = False
             return False
         equity = _f((data.get("result") or {}).get("equity"))
-        logger.info(f"Manager API connected: login={self._login} equity={equity:.2f} ({self._base})")
+        logger.info(f"Manager API connected: login={self._login} equity={equity:.2f} "
+                    f"symbol={self.symbol} ({self._base})")
         self._connected = True
         return True
 

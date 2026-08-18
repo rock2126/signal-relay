@@ -41,7 +41,7 @@ executor:
     login: ${MT5_LOGIN:0}
     password: ${MT5_PASSWORD:}
     server: ${MT5_SERVER:}
-    symbol: XAUUSD
+    symbol: XAUUSD  # 用服务器完整品种名；bifu 带后缀（如 XAUUSD.e），裸名 10013 拒单
     default_amount: 0.02
     gui_mode: false
     real_trading_for_test: ${MT5_REAL_TRADING_FOR_TEST:false}
