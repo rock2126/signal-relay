@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "react": "^19.2.8",
     "react-dom": "^19.2.8"

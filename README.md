@@ -92,6 +92,8 @@ Worker 无本地管理页面。请在 Gateway 后台查看 MT5 状态、持仓�
 - [Worker 部署](docs/deploy-guide.md) / [无终端部署（Manager API）](docs/manager-api-deploy.md)
 - [macOS EA Bridge](docs/macos-deploy-guide.md) / [Windows 部署](docs/windows-deploy.md)
 
-## License
+## 许可证
 
-MIT
+本项目采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。许可证允许符合条件的使用者复制、修改、分发和商用，明确排除 Anthropic 及第 2 条列出的相关主体。再分发时须保留版权声明、许可声明和第 2 条限制。
+
+第三方依赖遵循各自的许可证。

@@ -2,6 +2,8 @@
 name = "signal-relay-gateway"
 version = "0.1.0"
 description = "signal-relay Gateway on Cloudflare Python Workers"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi",
