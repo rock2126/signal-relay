@@ -35,22 +35,24 @@ Telegram setWebhook ─┐
 
 ## 快速开始（Worker）
 
+使用 Python 3.11+ 和 uv，克隆私有仓库前请先确认 GitHub 账号有读取权限。
+
 ```bash
-# 安装（Python >= 3.11）
-pip install -e ".[web-ui]"          # 或 uv sync
-
-# 配置连接凭证（configs/.env.worker，随配置文件自动加载）
-cat > configs/.env.worker << 'EOF'
-GATEWAY_URL=wss://gw.relaysignal.dev
-WORKER_API_KEY=<服务商发放的 api_key>
-WORKER_ID=客户标识
-EOF
-
-# 启动
-python main.py --config configs/config.worker.yaml
+git clone https://github.com/rock2126/signal-relay.git
+cd signal-relay
+uv sync
+cp -n .env.example configs/.env.worker
 ```
 
-日志出现 `Gateway WebSocket connected` 即接入成功。执行器按 `configs/config.worker.yaml` 的 `executor.mt5` 选择通道（`manager_api` / `ea_bridge` / 原生）。
+在 `configs/.env.worker` 中填写 `GATEWAY_URL`、`WORKER_API_KEY`、`WORKER_ID` 和所选通道的凭证。默认配置使用 [Manager API](docs/manager-api-deploy.md)。其他通道见 [macOS EA Bridge](docs/macos-deploy-guide.md) 和 [Windows 原生 API](docs/windows-deploy.md)。
+
+> **首次启动前请检查 `configs/config.worker.yaml`。** 默认配置会真实下单。仅做模拟时，将 `worker.default_source_status` 和 `source_rules` 中各已有源的 `status` 都设为 `test`。
+
+```bash
+uv run python main.py --config configs/config.worker.yaml
+```
+
+日志出现 `Gateway WebSocket connected` 表示 Worker 已连接 Gateway。
 
 ## 功能特性
 
@@ -70,8 +72,7 @@ python main.py --config configs/config.worker.yaml
 **Gateway 后台**：<https://gw.relaysignal.dev/>（Bearer ADMIN_TOKEN 登录）
 概览信号流、源管理（启停热生效）、正则规则 + LLM 智能提取、意图 Prompt 在线编辑、喊单解析测试、Worker 注册表管理。
 
-**Worker 本地后台**：`http://localhost:8080/admin/dashboard`
-本机免密登录（远程用密码 / Magic Link）；MT5 状态、持仓、成交时间线、每源 test/live 开关、配置热重载、喊单模拟测试。初始密码在首启生成的 `configs/admin_initial_password.txt`。
+Worker 无本地管理页面。请在 Gateway 后台查看 MT5 状态、持仓和信号源，或在 Worker 所在机器上访问 `http://127.0.0.1:8080/health` 检查服务状态。
 
 ## Worker API 接口
 
@@ -79,7 +80,7 @@ python main.py --config configs/config.worker.yaml
 |------|------|------|------|
 | `/health` | GET | 无 | 健康检查 |
 | `/state` `/pause` `/resume` `/stop` | GET/POST | admin session | Agent 状态与生命周期 |
-| `/admin/*` | - | admin session | 管理后台页面与 API |
+| `/admin/api/*` | GET/POST/PUT | 本机免密 | 状态、配置、信号源管理和模拟测试 |
 
 （消息源 Webhook 由 Cloudflare Gateway 承接，Worker 不再暴露 `/webhook/*`。）
 

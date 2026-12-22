@@ -15,9 +15,9 @@
 ## 二、安装
 
 ```bash
-git clone https://github.com/jokerr9/signal-relay.git
+git clone https://github.com/rock2126/signal-relay.git
 cd signal-relay
-uv sync   # 或: python3 -m venv .venv && source .venv/bin/activate && pip install -e .
+uv sync
 ```
 
 ## 三、配置
@@ -54,7 +54,7 @@ executor:
 ## 四、启动
 
 ```bash
-python main.py --config configs/config.worker.yaml
+uv run python main.py --config configs/config.worker.yaml
 ```
 
 确认日志：

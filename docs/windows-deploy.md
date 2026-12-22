@@ -24,11 +24,11 @@ pip install uv
 
 ```powershell
 # 克隆代码
-git clone https://github.com/decodeex-crypto/signal-relay.git
+git clone https://github.com/rock2126/signal-relay.git
 cd signal-relay
 
 # 安装依赖
-uv sync
+uv sync --extra mt5-api
 ```
 
 ## 3. 配置
@@ -58,6 +58,16 @@ copy .env.example configs\.env.worker
 #   INITIAL_BALANCE=0   （看板净值率基准，0 = 不显示）
 ```
 
+在 `configs/config.worker.yaml` 的 `executor.mt5` 下关闭 Manager API 和 EA Bridge，补齐原生 API 的凭证映射，并核对 `symbol` 与终端中的品种名一致。其余配置保留。
+
+```yaml
+    manager_api: false
+    ea_bridge: false
+    login: ${MT5_LOGIN:0}
+    password: ${MT5_PASSWORD:}
+    server: ${MT5_SERVER:}
+```
+
 **交易时段**：默认关闭（`trading.strict_time_window: false`，全天可交易）。
 开启后按北京时间 12:00-13:00、16:00-17:00、20:00-21:00 三个时段放行
 （`trading_hours: [12, 16, 20]`）。
@@ -73,9 +83,8 @@ copy .env.example configs\.env.worker
 ### 方式一：手动启动（调试用）
 
 ```powershell
-cd signal-relay
-.venv\Scripts\activate
-python main.py --config configs\config.worker.yaml
+# 在项目根目录执行
+uv run --extra mt5-api python main.py --config configs\config.worker.yaml
 ```
 
 ### 方式二：后台启动（推荐）
